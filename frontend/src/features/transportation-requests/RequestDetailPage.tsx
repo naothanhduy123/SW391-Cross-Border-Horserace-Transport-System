@@ -59,9 +59,9 @@ function Actions({ r, reload }: { r: RequestDetail; reload: () => void }) {
       <ConfirmDialog open={dlg === 'info'} onClose={() => setDlg(null)} title="Yêu cầu khách hàng bổ sung thông tin" requireReason reasonLabel="Nội dung cần bổ sung"
         message="Khách hàng nhận thông báo và có thể chỉnh sửa yêu cầu." confirmLabel="Gửi yêu cầu bổ sung"
         onConfirm={(n) => done('Đã gửi yêu cầu bổ sung', () => requestApi.requestInformation(r.id, n))()} />
-      <ConfirmDialog open={dlg === 'approve'} onClose={() => setDlg(null)} title="Phê duyệt yêu cầu?" tone="success" allowNote reasonLabel="Ghi chú phê duyệt (không bắt buộc)"
+      <ConfirmDialog open={dlg === 'approve'} onClose={() => setDlg(null)} title="Phê duyệt yêu cầu?" tone="success" requireReason reasonLabel="Lý do phê duyệt"
         message="Sau khi duyệt, bạn có thể lập báo giá cuối cho khách hàng." confirmLabel="Phê duyệt"
-        onConfirm={(n) => done('Đã phê duyệt yêu cầu', () => requestApi.approve(r.id, n || undefined))()} />
+        onConfirm={(n) => done('Đã phê duyệt yêu cầu', () => requestApi.approve(r.id, n))()} />
       <ConfirmDialog open={dlg === 'reject'} onClose={() => setDlg(null)} title="Từ chối yêu cầu?" tone="error" requireReason reasonLabel="Lý do từ chối"
         message="Khách hàng sẽ nhận được lý do từ chối." confirmLabel="Từ chối"
         onConfirm={(n) => done('Đã từ chối yêu cầu', () => requestApi.reject(r.id, n))()} />
@@ -201,7 +201,7 @@ export function RequestDetailPage() {
           )}
 
           {tab === 'documents' && (
-            <DocumentsTable state={docs} showRequest={false} />
+            <DocumentsTable state={docs} showRequest={false} linkToDetail={false} />
           )}
 
           {tab === 'history' && (
