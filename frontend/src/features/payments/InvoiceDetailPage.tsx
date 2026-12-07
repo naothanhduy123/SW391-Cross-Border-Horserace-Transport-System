@@ -69,7 +69,6 @@ function PayModal({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void;
     </Modal>
   );
 }
-
 export function InvoiceDetailPage() {
   const id = Number(useParams().id);
   const user = useCurrentUser();

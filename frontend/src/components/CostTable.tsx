@@ -49,4 +49,3 @@ export function CostTable({ items, subtotal, discountTotal, total, currency, est
     </div>
   );
 }
-
