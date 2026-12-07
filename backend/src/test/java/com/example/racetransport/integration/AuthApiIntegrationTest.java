@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -81,6 +83,20 @@ class AuthApiIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors").isNotEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ",\"acceptTerms\":null", ",\"acceptTerms\":false"})
+    void registrationRequiresExplicitConsent(String consentField) throws Exception {
+        String email = newEmail();
+        String payload = """
+                {"email":"%s","password":"%s","fullName":"Test Customer"%s}
+                """.formatted(email, PASSWORD, consentField);
+
+        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("acceptTerms"));
     }
 
     @Test
