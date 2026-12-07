@@ -7,7 +7,6 @@ const TTL_SECONDS = 300;
 export function buildTransferMemo(invoiceNumber: string, nonce: number) {
   return `${invoiceNumber.replace(/[^A-Za-z0-9]/g, '')}${String(nonce).slice(-4)}`;
 }
-
 /** Mã QR chỉ trỏ tới trang thanh toán giả (/pay) – không chứa tài khoản hay thông tin của người/tổ chức thật. */
 export function buildQrPayload(p: { invoiceNumber: string; amount: number; currency: string; memo: string }) {
   const q = new URLSearchParams({ inv: p.invoiceNumber, amt: p.amount.toFixed(2), cur: p.currency, ref: p.memo });
