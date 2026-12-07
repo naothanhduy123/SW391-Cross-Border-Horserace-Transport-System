@@ -18,4 +18,3 @@ describe('QrPaymentPanel', () => {
     expect(screen.getByText(/Nhập số tiền/)).toBeInTheDocument();
   });
 });
-
