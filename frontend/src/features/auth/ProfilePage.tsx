@@ -25,7 +25,12 @@ function CustomerProfileForm() {
     if (!f || !f.fullName.trim() || phoneErr) return;
     const { userId: _u, email: _e, createdAt: _c, ...payload } = f;
     void _u; void _e; void _c;
-    await run(() => accountApi.updateCustomerProfile(payload), 'Đã lưu hồ sơ khách hàng');
+    try {
+      const saved = await run(() => accountApi.updateCustomerProfile(payload), 'Đã lưu hồ sơ khách hàng');
+      setF(saved);
+    } catch {
+      return;
+    }
     await refresh();
   };
 
@@ -59,22 +64,28 @@ function CustomerProfileForm() {
 function AccountForm() {
   const user = useCurrentUser();
   const { setUser } = useAuth();
-  const { run, busy } = useAction();
+  const { run, busy, fieldErrors } = useAction();
   const [fullName, setFullName] = useState(user.fullName);
   const [phone, setPhone] = useState(user.phone ?? '');
   const phoneErr = phone && !PHONE_RE.test(phone) ? 'Số điện thoại không hợp lệ' : undefined;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || phoneErr) return;
-    const u = await run(() => accountApi.update(fullName.trim(), phone || undefined), 'Đã cập nhật tài khoản');
-    setUser(u);
+    try {
+      const updated = await run(() => accountApi.update(fullName.trim(), phone || undefined), 'Đã cập nhật tài khoản');
+      setUser(updated);
+      setFullName(updated.fullName);
+      setPhone(updated.phone ?? '');
+    } catch {
+      // useAction đã hiển thị lỗi.
+    }
   };
   return (
     <Card title="Thông tin tài khoản" icon="bi-person">
       <form className="ir-stack" onSubmit={submit} noValidate>
         <div className="app-grid app-grid-2">
-          <TextField label="Họ và tên" value={fullName} onChange={setFullName} required error={!fullName.trim() ? 'Vui lòng nhập họ tên' : undefined} />
-          <TextField label="Số điện thoại" value={phone} onChange={setPhone} error={phoneErr} />
+          <TextField label="Họ và tên" value={fullName} onChange={setFullName} required error={!fullName.trim() ? 'Vui lòng nhập họ tên' : fieldErrors.fullName} />
+          <TextField label="Số điện thoại" value={phone} onChange={setPhone} error={phoneErr || fieldErrors.phone} />
         </div>
         <div className="app-row" style={{ justifyContent: 'flex-end' }}>
           <Button type="submit" icon="bi-check2" loading={busy}>Lưu</Button>
@@ -85,7 +96,7 @@ function AccountForm() {
 }
 
 function PasswordForm() {
-  const { run, busy } = useAction();
+  const { run, busy, fieldErrors } = useAction();
   const [cur, setCur] = useState('');
   const [pw, setPw] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -99,15 +110,19 @@ function PasswordForm() {
     };
     setErrors(errs);
     if (hasErrors(errs)) return;
-    await run(() => accountApi.changePassword(cur, pw), 'Đã đổi mật khẩu');
+    try {
+      await run(() => accountApi.changePassword(cur, pw), 'Đã đổi mật khẩu');
+    } catch {
+      return;
+    }
     setCur(''); setPw(''); setConfirm('');
   };
   return (
     <Card title="Đổi mật khẩu" icon="bi-shield-lock">
       <form className="ir-stack" onSubmit={submit} noValidate>
-        <PasswordField label="Mật khẩu hiện tại" value={cur} onChange={setCur} error={errors.cur} autoComplete="current-password" />
+        <PasswordField label="Mật khẩu hiện tại" value={cur} onChange={setCur} error={errors.cur ?? fieldErrors.currentPassword} autoComplete="current-password" />
         <div className="app-grid app-grid-2">
-          <PasswordField label="Mật khẩu mới" value={pw} onChange={setPw} error={errors.pw} help="Tối thiểu 8 ký tự, có chữ và số" autoComplete="new-password" />
+          <PasswordField label="Mật khẩu mới" value={pw} onChange={setPw} error={errors.pw ?? fieldErrors.newPassword} help="Tối thiểu 8 ký tự, có chữ và số" autoComplete="new-password" />
           <PasswordField label="Nhập lại mật khẩu mới" value={confirm} onChange={setConfirm} error={errors.confirm} autoComplete="new-password" />
         </div>
         <div className="app-row" style={{ justifyContent: 'flex-end' }}>
