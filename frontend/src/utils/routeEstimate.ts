@@ -20,7 +20,6 @@ export interface RouteLeg {
 export interface RouteEstimate {
   legs: RouteLeg[]; totalKm: number; driveMin: number; dwellMin: number; totalMin: number; skipped: number;
 }
-
 export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
   const rad = (d: number) => (d * Math.PI) / 180;
