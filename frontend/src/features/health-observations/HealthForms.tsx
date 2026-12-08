@@ -18,7 +18,6 @@ interface BaseProps { open: boolean; onClose: () => void; onDone: () => void }
 function horseOptions(horses: TripHorse[]) {
   return horses.map((h) => ({ value: String(h.horseId), label: `${h.name} · ${h.microchipNumber}` }));
 }
-
 function tempError(t?: number): string | undefined {
   if (t === undefined) return undefined;
   return t < 30 || t > 45 ? 'Nhiệt độ hợp lệ từ 30 đến 45 °C' : undefined;
