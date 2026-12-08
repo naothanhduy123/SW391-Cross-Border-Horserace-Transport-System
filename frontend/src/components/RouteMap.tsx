@@ -43,7 +43,6 @@ interface RouteMapProps {
   /** Mặc định mở chế độ 'real' (bản đồ thật); 'diagram' = sơ đồ minh họa. */
   defaultView?: 'real' | 'diagram';
 }
-
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 5;
 

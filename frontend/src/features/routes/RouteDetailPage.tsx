@@ -49,7 +49,6 @@ function StopModal({ routeId, stop, onClose, onSaved }: { routeId: number; stop?
     </Modal>
   );
 }
-
 function Detail({ r, reload }: { r: RouteDetail; reload: () => void }) {
   const user = useCurrentUser();
   const canEdit = user.role === 'FLEET_ROUTE_COORDINATOR';
