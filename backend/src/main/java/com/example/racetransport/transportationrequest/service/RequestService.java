@@ -1,0 +1,277 @@
+package com.example.racetransport.transportationrequest.service;
+
+import com.example.racetransport.common.exception.ForbiddenException;
+import com.example.racetransport.common.exception.NotFoundException;
+import com.example.racetransport.common.response.PageResponse;
+import com.example.racetransport.common.service.CodeGenerator;
+import com.example.racetransport.common.util.Countries;
+import com.example.racetransport.common.util.Guard;
+import com.example.racetransport.common.util.Money;
+import com.example.racetransport.compliance.service.ComplianceService;
+import com.example.racetransport.horse.entity.Horse;
+import com.example.racetransport.horse.entity.HorseStatus;
+import com.example.racetransport.horse.entity.StallType;
+import com.example.racetransport.horse.repository.HorseRepository;
+import com.example.racetransport.horse.repository.StallTypeRepository;
+import com.example.racetransport.payment.entity.InvoiceStatus;
+import com.example.racetransport.payment.repository.InvoiceRepository;
+import com.example.racetransport.quotation.entity.QuoteType;
+import com.example.racetransport.quotation.repository.QuoteRepository;
+import com.example.racetransport.security.UserPrincipal;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.ComplianceSummary;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.QuoteRef;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestDetail;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestHorseInput;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestHorseResponse;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestSummary;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestUpsert;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.StatusHistoryResponse;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.TripRef;
+import com.example.racetransport.transportationrequest.entity.MovementType;
+import com.example.racetransport.transportationrequest.entity.RequestHorse;
+import com.example.racetransport.transportationrequest.entity.RequestStatus;
+import com.example.racetransport.transportationrequest.entity.TransportationRequest;
+import com.example.racetransport.transportationrequest.repository.RequestHorseRepository;
+import com.example.racetransport.transportationrequest.repository.RequestStatusHistoryRepository;
+import com.example.racetransport.transportationrequest.repository.TransportationRequestRepository;
+import com.example.racetransport.trip.repository.TransportationTripRepository;
+import com.example.racetransport.user.entity.AppUser;
+import com.example.racetransport.user.repository.AppUserRepository;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class RequestService {
+
+    private final TransportationRequestRepository requests;
+    private final RequestHorseRepository requestHorses;
+    private final RequestStatusHistoryRepository histories;
+    private final HorseRepository horses;
+    private final StallTypeRepository stallTypes;
+    private final AppUserRepository users;
+    private final QuoteRepository quotes;
+    private final InvoiceRepository invoices;
+    private final TransportationTripRepository trips;
+    private final RequestAccess access;
+    private final RequestWorkflow workflow;
+    private final ComplianceService compliance;
+    private final CodeGenerator codes;
+    private final Clock clock;
+
+    public RequestService(TransportationRequestRepository requests, RequestHorseRepository requestHorses,
+                          RequestStatusHistoryRepository histories, HorseRepository horses,
+                          StallTypeRepository stallTypes, AppUserRepository users, QuoteRepository quotes,
+                          InvoiceRepository invoices, TransportationTripRepository trips, RequestAccess access,
+                          RequestWorkflow workflow, ComplianceService compliance, CodeGenerator codes, Clock clock) {
+        this.requests = requests;
+        this.requestHorses = requestHorses;
+        this.histories = histories;
+        this.horses = horses;
+        this.stallTypes = stallTypes;
+        this.users = users;
+        this.quotes = quotes;
+        this.invoices = invoices;
+        this.trips = trips;
+        this.access = access;
+        this.workflow = workflow;
+        this.compliance = compliance;
+        this.codes = codes;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<RequestSummary> list(UserPrincipal actor, Collection<RequestStatus> statuses, String q,
+                                             int page, int size) {
+        if (actor.isDriverEscort()) {
+            throw new ForbiddenException("Tài xế / áp tải xem thông tin qua chuyến được giao");
+        }
+        Long customerId = actor.isCustomer() ? actor.getId() : null;
+        EnumSet<RequestStatus> filter = statuses == null || statuses.isEmpty()
+                ? EnumSet.allOf(RequestStatus.class) : EnumSet.copyOf(statuses);
+        if (!actor.isCustomer()) {
+            filter.remove(RequestStatus.DRAFT);
+        }
+        PageRequest pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100),
+                Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+        if (filter.isEmpty()) {
+            return new PageResponse<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
+        }
+        String query = q == null || q.isBlank() ? null : q.trim();
+        var result = requests.search(customerId, filter, query, pageable);
+        List<Long> ids = result.getContent().stream().map(TransportationRequest::getId).toList();
+        Map<Long, List<RequestHorse>> horsesByRequest = ids.isEmpty() ? Map.of()
+                : requestHorses.findByRequestIdIn(ids).stream()
+                .collect(Collectors.groupingBy(link -> link.getRequest().getId()));
+        return PageResponse.of(result, request -> toSummary(request, horsesByRequest.getOrDefault(request.getId(), List.of())));
+    }
+
+    @Transactional(readOnly = true)
+    public RequestDetail get(UserPrincipal actor, Long id) {
+        return toDetail(actor, access.loadVisible(actor, id));
+    }
+
+    @Transactional
+    public RequestDetail create(UserPrincipal actor, RequestUpsert req) {
+        if (!actor.isCustomer()) {
+            throw new ForbiddenException("Chỉ khách hàng tạo yêu cầu vận chuyển");
+        }
+        validate(req);
+        AppUser customer = users.getReferenceById(actor.getId());
+        TransportationRequest request = new TransportationRequest();
+        request.setCustomer(customer);
+        request.setRequestNumber(codes.next(CodeGenerator.REQUEST));
+        request.setStatus(RequestStatus.DRAFT);
+        apply(request, req);
+        requests.save(request);
+        replaceHorses(actor, request, req.horses());
+        workflow.recordCreation(request, customer);
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail update(UserPrincipal actor, Long id, RequestUpsert req) {
+        TransportationRequest request = access.loadOwned(actor, id);
+        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
+        Guard.state(RequestWorkflow.EDITABLE.contains(request.getStatus()),
+                "Chỉ sửa được yêu cầu ở trạng thái Bản nháp hoặc Cần bổ sung thông tin");
+        validate(req);
+        apply(request, req);
+        replaceHorses(actor, request, req.horses());
+        return toDetail(actor, request);
+    }
+
+    private void validate(RequestUpsert req) {
+        Guard.input(Countries.isSupported(req.originCountry()), "Quốc gia đi không được hỗ trợ");
+        Guard.input(Countries.isSupported(req.destinationCountry()), "Quốc gia đến không được hỗ trợ");
+        Guard.input(!req.requestedDepartureDate().isBefore(LocalDate.now(clock)),
+                "Ngày khởi hành dự kiến phải từ hôm nay trở đi");
+        if (req.movementType() == MovementType.TEMPORARY) {
+            Guard.input(req.returnDate() != null, "Di chuyển tạm thời cần ngày quay về dự kiến");
+        }
+        if (req.returnDate() != null) {
+            Guard.input(req.returnDate().isAfter(req.requestedDepartureDate()), "Ngày quay về phải sau ngày khởi hành");
+        }
+        Set<Long> seen = new HashSet<>();
+        for (RequestHorseInput input : req.horses()) {
+            Guard.input(seen.add(input.horseId()), "Một ngựa bị chọn hai lần");
+        }
+    }
+
+    private void apply(TransportationRequest request, RequestUpsert req) {
+        request.setOriginCountry(req.originCountry());
+        request.setOriginAddress(req.originAddress().trim());
+        request.setDestinationCountry(req.destinationCountry());
+        request.setDestinationAddress(req.destinationAddress().trim());
+        request.setRequestedDepartureDate(req.requestedDepartureDate());
+        request.setReturnDate(req.movementType() == MovementType.TEMPORARY ? req.returnDate() : null);
+        request.setMovementType(req.movementType());
+        request.setPurpose(req.purpose());
+        request.setTransportMode(req.transportMode());
+        request.setCurrency(req.currency() == null ? "USD" : req.currency());
+        request.setSpecialRequirements(req.specialRequirements());
+        request.setNotes(req.notes());
+    }
+
+    private void replaceHorses(UserPrincipal actor, TransportationRequest request, List<RequestHorseInput> inputs) {
+        List<RequestHorse> replacement = new ArrayList<>();
+        BigDecimal total = Money.zero();
+        for (RequestHorseInput input : inputs) {
+            Horse horse = horses.findById(input.horseId())
+                    .orElseThrow(() -> new NotFoundException("Không tìm thấy ngựa #" + input.horseId()));
+            if (!horse.getOwner().getId().equals(actor.getId())) {
+                throw new ForbiddenException("Ngựa không thuộc tài khoản của bạn");
+            }
+            Guard.input(horse.getStatus() == HorseStatus.ACTIVE, "Ngựa không ở trạng thái sẵn sàng vận chuyển");
+            StallType stall = stallTypes.findById(input.stallTypeId())
+                    .filter(value -> Boolean.TRUE.equals(value.getActive()))
+                    .orElseThrow(() -> new NotFoundException("Loại chuồng không hợp lệ"));
+            RequestHorse link = new RequestHorse();
+            link.setRequest(request);
+            link.setHorse(horse);
+            link.setStallType(stall);
+            link.setDeclaredValue(Money.of(input.declaredValue()));
+            link.setNotes(input.notes());
+            replacement.add(link);
+            total = total.add(link.getDeclaredValue());
+        }
+        requestHorses.deleteByRequestId(request.getId());
+        requestHorses.flush();
+        requestHorses.saveAll(replacement);
+        request.setDeclaredValueTotal(total);
+    }
+
+    private RequestSummary toSummary(TransportationRequest request, List<RequestHorse> links) {
+        return new RequestSummary(request.getId(), request.getRequestNumber(), request.getCustomer().getId(),
+                request.getCustomer().getFullName(), request.getOriginCountry(), request.getOriginAddress(),
+                request.getDestinationCountry(), request.getDestinationAddress(), request.getRequestedDepartureDate(),
+                request.getMovementType(), request.getPurpose(), request.getTransportMode(), request.getStatus(),
+                links.size(), links.stream().map(link -> link.getHorse().getRegisteredName()).toList(),
+                request.getDeclaredValueTotal(), request.getCurrency(), request.getCreatedAt(), request.getSubmittedAt());
+    }
+
+    private RequestDetail toDetail(UserPrincipal actor, TransportationRequest request) {
+        Long id = request.getId();
+        List<RequestHorseResponse> horseList = requestHorses.findByRequestIdFetch(id).stream()
+                .map(link -> new RequestHorseResponse(link.getId(), link.getHorse().getId(),
+                        link.getHorse().getRegisteredName(), link.getHorse().getMicrochipNumber(),
+                        link.getHorse().getPassportNumber(), link.getHorse().getBreed(), link.getStallType().getId(),
+                        link.getStallType().getCode(), link.getStallType().getName(), link.getStallType().getWidthCm(),
+                        link.getStallType().getSurcharge(), link.getDeclaredValue(), link.getNotes()))
+                .toList();
+        List<StatusHistoryResponse> history = histories.findByRequestIdOrderByChangedAtAscIdAsc(id).stream()
+                .map(entry -> new StatusHistoryResponse(entry.getFromStatus(), entry.getToStatus(),
+                        entry.getChangedBy().getFullName(), entry.getChangedBy().getRole(), entry.getNote(), entry.getChangedAt()))
+                .toList();
+        QuoteRef estimate = quotes.findFirstByRequestIdAndQuoteTypeOrderByVersionNoDesc(id, QuoteType.ESTIMATE)
+                .map(quote -> new QuoteRef(quote.getId(), quote.getQuoteNumber(), quote.getVersionNo(), quote.getStatus(),
+                        quote.getTotalAmount(), quote.getCurrency())).orElse(null);
+        QuoteRef latest = quotes.findFirstByRequestIdAndQuoteTypeOrderByVersionNoDesc(id, QuoteType.FINAL)
+                .filter(quote -> !actor.isCustomer() || quote.getSentAt() != null)
+                .map(quote -> new QuoteRef(quote.getId(), quote.getQuoteNumber(), quote.getVersionNo(), quote.getStatus(),
+                        quote.getTotalAmount(), quote.getCurrency())).orElse(null);
+        Long invoiceId = invoices.findFirstByRequestIdAndStatusNotOrderByIdDesc(id, InvoiceStatus.CANCELLED)
+                .map(invoice -> invoice.getId()).orElse(null);
+        List<TripRef> tripRefs = trips.findByRequestIdOrderByPlannedDepartureAsc(id).stream()
+                .map(trip -> new TripRef(trip.getId(), trip.getTripNumber(), trip.getStatus(), trip.getPlannedDeparture()))
+                .toList();
+        ComplianceSummary checklist = compliance.summary(id);
+        AppUser customer = request.getCustomer();
+        return new RequestDetail(id, request.getRequestNumber(), customer.getId(), customer.getFullName(),
+                customer.getEmail(), customer.getPhone(), request.getOriginCountry(), request.getOriginAddress(),
+                request.getDestinationCountry(), request.getDestinationAddress(), request.getRequestedDepartureDate(),
+                request.getReturnDate(), request.getMovementType(), request.getPurpose(), request.getTransportMode(),
+                request.getDeclaredValueTotal(), request.getCurrency(), request.getSpecialRequirements(), request.getNotes(),
+                request.getStatus(), request.getLastDecisionNote(), request.getCreatedAt(), request.getSubmittedAt(),
+                request.getApprovedAt(), request.getCompletedAt(), horseList, history, checklist, estimate, latest,
+                invoiceId, tripRefs, allowedActions(actor, request));
+    }
+
+    private List<String> allowedActions(UserPrincipal actor, TransportationRequest request) {
+        List<String> actions = new ArrayList<>();
+        if (Boolean.TRUE.equals(request.getArchived())) {
+            return actions;
+        }
+        if (access.isOwner(actor, request)) {
+            if (RequestWorkflow.EDITABLE.contains(request.getStatus())) {
+                actions.add("EDIT");
+                actions.add("UPLOAD_DOCUMENT");
+            } else if (RequestWorkflow.IN_REVIEW.contains(request.getStatus())) {
+                actions.add("UPLOAD_DOCUMENT");
+            }
+        }
+        return actions;
+    }
+}
