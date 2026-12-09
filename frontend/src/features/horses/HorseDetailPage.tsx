@@ -61,15 +61,14 @@ function HealthHistory({ horseId }: { horseId: number }) {
 }
 
 function HorseDocuments({ horseId }: { horseId: number }) {
-  const navigate = useNavigate();
   const state = useAsync(() => horseApi.documents(horseId), [horseId]);
   return (
     <DataTable<DocumentItem>
       rows={state.data} loading={state.loading} error={state.error} onRetry={state.reload} rowKey={(d) => d.id}
-      onRowClick={(d) => navigate(`/documents/${d.id}`)} emptyTitle="Chưa có tài liệu gắn với ngựa này" emptyIcon="bi-file-earmark"
+      emptyTitle="Chưa có tài liệu gắn với ngựa này" emptyIcon="bi-file-earmark"
       columns={[
         { key: 'type', header: 'Loại tài liệu', render: (d) => DocumentTypeLabels[d.documentType] },
-        { key: 'file', header: 'Tệp', render: (d) => <button type="button" className="ir-link" style={{ border: 0, background: 'none', padding: 0 }} onClick={(e) => { e.stopPropagation(); void openFile(documentApi.filePath(d.id)); }}>{d.fileName}</button> },
+        { key: 'file', header: 'Tệp', render: (d) => <button type="button" className="ir-link" style={{ border: 0, background: 'none', padding: 0 }} onClick={() => void openFile(documentApi.filePath(d.id))}>{d.fileName}</button> },
         { key: 'req', header: 'Yêu cầu', render: (d) => d.requestNumber ?? '—' },
         { key: 'exp', header: 'Hết hạn', render: (d) => formatDate(d.expiryDate) },
         { key: 'st', header: 'Trạng thái', render: (d) => <StatusBadge status={d.reviewStatus} /> },
