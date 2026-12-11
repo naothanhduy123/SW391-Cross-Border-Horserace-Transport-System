@@ -60,17 +60,30 @@ export function StaffPage() {
   const user = useCurrentUser();
   const isManager = user.role === 'LOGISTICS_MANAGER';
   const [role, setRole] = useState<Role | ''>('');
+  const [staffRole, setStaffRole] = useState<StaffRole | ''>('');
   const state = useAsync(() => employeeApi.list(role || undefined), [role]);
-  const { run } = useAction();
+  const { run, busy } = useAction();
+  const rows = staffRole ? state.data?.filter((employee) => employee.staffRole === staffRole) : state.data;
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState<Employee | null>(null);
   const canRemove = isManager || user.role === 'FLEET_ROUTE_COORDINATOR';
+  const toggleEnabled = async (employee: Employee) => {
+    try {
+      await run(() => employeeApi.setEnabled(employee.userId, !employee.enabled), employee.enabled ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản');
+      state.reload();
+    } catch {
+      // useAction đã hiển thị lỗi.
+    }
+  };
   return (
     <>
       <PageHeader title={isManager ? 'Nhân sự vận hành' : 'Tài xế & áp tải'} subtitle="Danh sách nhân viên, giấy phép và số chuyến đang được phân công."
         actions={isManager && <Button icon="bi-person-plus" onClick={() => setCreating(true)}>Tạo tài khoản nhân viên</Button>} />
-      <DataTable<Employee> rows={state.data} loading={state.loading} error={state.error} onRetry={state.reload} rowKey={(e) => e.userId} emptyTitle="Không có nhân viên" emptyIcon="bi-people"
-        toolbar={<div style={{ width: 240 }}><SelectField size="sm" value={role} onChange={(v) => setRole(v as Role | '')} placeholder="Mọi vai trò" options={RoleValues.filter((r) => r !== 'CUSTOMER').map((r) => ({ value: r, label: RoleLabels[r] }))} /></div>}
+      <DataTable<Employee> rows={rows} loading={state.loading} error={state.error} onRetry={state.reload} rowKey={(e) => e.userId} emptyTitle="Không có nhân viên" emptyIcon="bi-people"
+        toolbar={<>
+          <SelectField label="Vai trò tài khoản" size="sm" value={role} onChange={(v) => setRole(v as Role | '')} placeholder="Mọi vai trò" options={RoleValues.filter((r) => r !== 'CUSTOMER').map((r) => ({ value: r, label: RoleLabels[r] }))} />
+          <SelectField label="Vai trò trên chuyến" size="sm" value={staffRole} onChange={(v) => setStaffRole(v as StaffRole | '')} placeholder="Mọi vai trò trên chuyến" options={enumOptions(StaffRoleValues, StaffRoleLabels)} />
+        </>}
         columns={[
           { key: 'n', header: 'Nhân viên', sortValue: (e) => e.fullName, render: (e) => <Cell main={e.fullName} sub={`${e.employeeCode ?? ''} · ${e.email}`} /> },
           { key: 'r', header: 'Vai trò', render: (e) => <Cell main={RoleLabels[e.role]} sub={e.staffRole && StaffRoleLabels[e.staffRole]} /> },
@@ -80,7 +93,7 @@ export function StaffPage() {
           { key: 's', header: 'Trạng thái', render: (e) => <StatusBadge status={e.enabled ? 'ACTIVE' : 'INACTIVE'} labels={{ ACTIVE: 'Hoạt động', INACTIVE: 'Đã khóa' }} /> },
           ...(canRemove ? [{ key: 'x', header: '', render: (e: Employee) => (
             <span className="app-row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-              {isManager && <Button size="sm" variant={e.enabled ? 'danger-outline' : 'outline'} disabled={e.userId === user.id} onClick={async () => { await run(() => employeeApi.setEnabled(e.userId, !e.enabled), e.enabled ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản'); state.reload(); }}>{e.enabled ? 'Khóa' : 'Mở khóa'}</Button>}
+              {isManager && <Button size="sm" variant={e.enabled ? 'danger-outline' : 'outline'} disabled={busy || state.loading || e.userId === user.id} onClick={() => void toggleEnabled(e)}>{e.enabled ? 'Khóa' : 'Mở khóa'}</Button>}
               <Button size="sm" variant="danger-outline" icon="bi-trash" disabled={e.userId === user.id || (!isManager && e.role !== 'DRIVER_ESCORT')} title="Xóa nhân sự đã nghỉ việc / bị sa thải" onClick={() => setRemoving(e)}>Xóa</Button>
             </span>
           ) }] : []),
