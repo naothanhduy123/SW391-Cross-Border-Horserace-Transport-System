@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { AxiosError } from 'axios';
 import type { Page, TripSummary } from '../types/api';
 import { ToastProvider } from '../app/ToastContext';
 import { makeUser, renderAt } from './utils';
 
-let listOutcome: () => Promise<Page<TripSummary>>;
-vi.mock('../api/endpoints', () => ({ tripApi: { list: () => listOutcome() } }));
+import { tripApi } from '../api/endpoints';
+
+let listOutcome: typeof tripApi.list;
+vi.mock('../api/endpoints', () => ({ tripApi: { list: (params: Parameters<typeof tripApi.list>[0]) => listOutcome(params), archive: vi.fn() } }));
 vi.mock('../app/AuthContext', () => ({
   useAuth: () => ({ user: makeUser('LOGISTICS_MANAGER'), initializing: false }),
   useCurrentUser: () => makeUser('LOGISTICS_MANAGER'),
@@ -49,6 +52,38 @@ describe('TripListPage', () => {
     listOutcome = () => Promise.resolve(page([]));
     render();
     expect(await screen.findByText('Chưa có chuyến đi')).toBeInTheDocument();
+  });
+
+  it('lọc chuyến hoàn tất và quay lại trang đầu khi lưu trữ chuyến cuối ở trang sau', async () => {
+    const delivered = { ...trip, id: 2, tripNumber: 'TRP-2026-0002', status: 'DELIVERED' as const };
+    const cancelled = { ...trip, id: 3, tripNumber: 'TRP-2026-0003', status: 'CANCELLED' as const };
+    let archived = false;
+    const list = vi.fn<typeof tripApi.list>(async (params) => {
+      if (!params?.status?.includes('DELIVERED')) return page([trip]);
+      if (params.page === 1) return { ...page([cancelled]), page: 1, totalPages: 2, totalElements: 11 };
+      return { ...page([delivered]), totalPages: archived ? 1 : 2, totalElements: archived ? 10 : 11 };
+    });
+    listOutcome = list;
+    vi.mocked(tripApi.archive).mockImplementationOnce(async () => {
+      archived = true;
+      return { archived: true };
+    });
+
+    const user = userEvent.setup();
+    render();
+    expect(await screen.findByText(trip.tripNumber)).toBeInTheDocument();
+    expect(screen.queryByText(delivered.tripNumber)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Hoàn tất / hủy' }));
+    expect(await screen.findByText(delivered.tripNumber)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Trang sau' }));
+    expect(await screen.findByText(cancelled.tripNumber)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Xóa' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Xóa chuyến' }));
+    expect(await screen.findByText(delivered.tripNumber)).toBeInTheDocument();
+    expect(screen.queryByText(cancelled.tripNumber)).not.toBeInTheDocument();
+    expect(tripApi.archive).toHaveBeenCalledWith(cancelled.id);
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ page: 0, status: ['DELIVERED', 'CANCELLED'] }));
   });
 
   it('lỗi mạng → hiển thị thông báo lỗi và nút thử lại, không lộ chi tiết kỹ thuật', async () => {

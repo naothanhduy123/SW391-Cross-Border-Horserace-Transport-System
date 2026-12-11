@@ -37,6 +37,11 @@ export function TripListPage() {
   const [removing, setRemoving] = useState<TripSummary | null>(null);
   const [cleanup, setCleanup] = useState(false);
   const finished = (t: TripSummary) => t.status === 'DELIVERED' || t.status === 'CANCELLED';
+  const refreshAfterArchive = () => {
+    refreshCounts();
+    if (page === 0) state.reload();
+    else setPage(0);
+  };
   return (
     <>
       <PageHeader title={customer ? 'Chuyến đi của tôi' : driver ? 'Chuyến của tôi' : 'Chuyến đi'} subtitle={customer ? 'Theo dõi hành trình ngựa của bạn.' : driver ? 'Các chuyến bạn được phân công.' : 'Toàn bộ chuyến theo quyền của bạn.'}
@@ -60,10 +65,10 @@ export function TripListPage() {
         footer={state.data && <Pagination page={state.data.page} size={state.data.size} totalElements={state.data.totalElements} totalPages={state.data.totalPages} onPage={setPage} />} />
       <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} tone="error" confirmLabel="Xóa chuyến" title="Xóa chuyến này?"
         message={removing ? `Chuyến ${removing.tripNumber} sẽ được lưu trữ: biến mất khỏi danh sách nhưng số liệu báo cáo và lịch sử vẫn được giữ.` : undefined}
-        onConfirm={async () => { if (removing) { await run(() => tripApi.archive(removing.id), 'Đã xóa chuyến'); refreshCounts(); state.reload(); } }} />
+        onConfirm={async () => { if (removing) { await run(() => tripApi.archive(removing.id), 'Đã xóa chuyến'); refreshAfterArchive(); } }} />
       <ConfirmDialog open={cleanup} onClose={() => setCleanup(false)} tone="error" confirmLabel="Dọn tất cả" title="Dọn mọi chuyến đã bàn giao / đã hủy?"
         message="Toàn bộ chuyến ở trạng thái Đã giao hoặc Đã hủy sẽ được lưu trữ (ẩn khỏi danh sách). Báo cáo và lịch sử vẫn được giữ."
-        onConfirm={async () => { await run(() => tripApi.archiveFinished(0), (r) => `Đã dọn ${r.archived} chuyến`); refreshCounts(); state.reload(); }} />
+        onConfirm={async () => { await run(() => tripApi.archiveFinished(0), (r) => `Đã dọn ${r.archived} chuyến`); refreshAfterArchive(); }} />
     </>
   );
 }
