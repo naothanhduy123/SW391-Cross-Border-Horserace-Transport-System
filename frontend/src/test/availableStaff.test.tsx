@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import type { Employee } from '../types/api';
 import type { StaffRole } from '../types/enums';
@@ -29,5 +29,16 @@ describe('AvailableStaffPicker', () => {
     expect(screen.getByText('NV 7')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Thu gọn' }));
     expect(screen.queryByText('NV 7')).not.toBeInTheDocument();
+  });
+
+  it('chỉ cho chọn một trưởng nhóm và cho đổi sau khi bỏ phân công', () => {
+    render(<Harness />);
+    const escort = screen.getByRole('combobox', { name: 'Phân công NV 20' });
+    const leader = screen.getByRole('combobox', { name: 'Phân công NV 30' });
+    const option = within(leader).getByRole('option', { name: 'Trưởng nhóm' });
+    fireEvent.change(escort, { target: { value: 'TEAM_LEADER' } });
+    expect(option).toBeDisabled();
+    fireEvent.change(escort, { target: { value: '' } });
+    expect(option).toBeEnabled();
   });
 });

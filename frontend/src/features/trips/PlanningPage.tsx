@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { employeeApi, requestApi, routeApi, tripApi, vehicleApi } from '../../api/endpoints';
+import { toAppError } from '../../api/client';
 import { useAction } from '../../hooks/useAction';
 import { useAsync } from '../../hooks/useAsync';
 import { Alert, AsyncView, Badge, Button, Card, Cell, ChoiceCard, DataTable, DescriptionList, EmptyState, PageHeader, RouteMap, SelectField, StatusBadge, TextAreaField, TextField } from '../../components';
@@ -33,12 +34,13 @@ function PlanForm({ req }: { req: RequestSummary }) {
   }, []);
 
   const matching = useMemo(() => (routes.data ?? []).filter((r) => r.originCountry === req.originCountry && r.destinationCountry === req.destinationCountry), [routes.data, req]);
-  const route = routes.data?.find((r) => r.id === routeId);
+  const route = matching.find((r) => r.id === routeId);
   const routeDetail = useAsync(() => routeApi.get(routeId as number), [routeId], routeId !== '');
   const horseCount = detail.data?.horses.length ?? req.horseCount;
 
   // Giờ đến dự kiến: ưu tiên tính từ các điểm dừng (quãng đường + thời gian dừng), nếu chưa đủ tọa độ thì dùng ước tính của tuyến.
-  const computed = useMemo(() => (routeDetail.data ? estimateRoute(routeDetail.data.stops, routeDetail.data.transportMode) : null), [routeDetail.data]);
+  const selectedRoute = routeDetail.data?.id === routeId ? routeDetail.data : undefined;
+  const computed = useMemo(() => selectedRoute ? estimateRoute(selectedRoute.stops, selectedRoute.transportMode) : null, [selectedRoute]);
   const totalMin = computed ? computed.totalMin : route?.estimatedDurationHours ? Math.round(route.estimatedDurationHours * 60) : 0;
   useEffect(() => {
     if (totalMin && dep) {
@@ -51,36 +53,53 @@ function PlanForm({ req }: { req: RequestSummary }) {
 
   const windowOk = !!dep && !!arr && arr > dep;
   // Chỉ nhân sự hợp lệ và RẢNH trong khung giờ này (không bị khóa, GPLX còn hạn, không trùng chuyến khác).
-  const staff = useAsync(() => employeeApi.available(dep, arr), [dep, arr], windowOk);
-  const vehicles = useAsync(() => vehicleApi.available(dep, arr, Math.max(1, horseCount)), [dep, arr, horseCount], !!dep && !!arr && arr > dep);
-  const availableIds = useMemo(() => new Set((staff.data ?? []).map((e) => e.userId)), [staff.data]);
+  const slot = `${dep}/${arr}`;
+  const vehicleQuery = `${slot}/${horseCount}`;
+  const staff = useAsync(async () => ({ slot, rows: await employeeApi.available(dep, arr) }), [slot], windowOk);
+  const vehicles = useAsync(async () => ({ query: vehicleQuery, rows: await vehicleApi.available(dep, arr, Math.max(1, horseCount)) }), [vehicleQuery], windowOk);
+  const staffRows = windowOk && staff.data?.slot === slot ? staff.data.rows : undefined;
+  const vehicleRows = windowOk && vehicles.data?.query === vehicleQuery ? vehicles.data.rows : undefined;
+  const availableIds = useMemo(() => new Set(staffRows?.map((e) => e.userId)), [staffRows]);
   // Bỏ chọn những người không còn rảnh sau khi đổi khung giờ.
   useEffect(() => {
-    if (!staff.data) return;
+    if (!staffRows) return;
     setAssign((x) => {
       const kept = Object.fromEntries(Object.entries(x).filter(([id]) => availableIds.has(Number(id))));
       return Object.keys(kept).length === Object.keys(x).length ? x : kept;
     });
-  }, [availableIds, staff.data]);
+  }, [availableIds, staffRows]);
+  useEffect(() => {
+    if (vehicleRows) setVehicleId((id) => id !== '' && !vehicleRows.some((v) => v.id === id) ? '' : id);
+  }, [vehicleRows]);
   const chosen = Object.entries(assign).filter(([id, r]) => r && availableIds.has(Number(id))).map(([id, role]) => ({ staffId: Number(id), role: role as StaffRole }));
+  const availabilityPending = windowOk && (
+    staff.loading || !staffRows || !!staff.error ||
+    (vehicleId !== '' && (vehicles.loading || !!vehicles.error || !vehicleRows?.some((v) => v.id === vehicleId)))
+  );
 
   const submit = async () => {
     const errs = {
-      route: !routeId ? 'Chọn tuyến' : undefined,
+      route: !route ? 'Chọn tuyến phù hợp với lộ trình' : undefined,
       dep: !dep ? 'Chọn giờ khởi hành' : dep < isoDateTimePlus(0) ? 'Giờ khởi hành phải ở tương lai' : undefined,
       arr: !arr ? 'Chọn giờ đến dự kiến' : arr <= dep ? 'Giờ đến phải sau giờ khởi hành' : undefined,
       staff: !chosen.some((c) => c.role === 'DRIVER') ? 'Cần ít nhất một tài xế' : chosen.filter((c) => c.role === 'TEAM_LEADER').length > 1 ? 'Mỗi chuyến chỉ có một trưởng nhóm' : undefined,
     };
     setErrors(errs);
-    if (Object.values(errs).some(Boolean)) return;
-    const t = await run(() => tripApi.create({
-      requestId: req.id, routeId: routeId as number, plannedDeparture: dep, plannedArrival: arr, vehicleId: vehicleId || null,
-      transportInstructions: instructions || undefined, notes: notes || undefined, staff: chosen,
-    }), 'Đã tạo chuyến. Hệ thống đã kiểm tra trùng lịch và giấy phép.');
-    refreshCounts();
-    navigate(`/trips/${t.id}`);
+    if (Object.values(errs).some(Boolean) || availabilityPending) return;
+    try {
+      const t = await run(() => tripApi.create({
+        requestId: req.id, routeId: routeId as number, plannedDeparture: dep, plannedArrival: arr, vehicleId: vehicleId || null,
+        transportInstructions: instructions || undefined, notes: notes || undefined, staff: chosen,
+      }), 'Đã tạo chuyến. Hệ thống đã kiểm tra trùng lịch và giấy phép.');
+      refreshCounts();
+      navigate(`/trips/${t.id}`);
+    } catch (err) {
+      if (toAppError(err).status === 409) {
+        staff.reload();
+        vehicles.reload();
+      }
+    }
   };
-
   return (
     <div className="ir-stack">
       <Card title={`Yêu cầu ${req.requestNumber}`} icon="bi-clipboard-check">
@@ -96,8 +115,8 @@ function PlanForm({ req }: { req: RequestSummary }) {
         <div className="ir-stack">
           {routes.data && matching.length === 0 && <Alert tone="warning" title="Chưa có tuyến đang dùng cho lộ trình này">Hãy tạo hoặc kích hoạt tuyến {countryName(req.originCountry)} → {countryName(req.destinationCountry)} ở mục Tuyến đường.</Alert>}
           <SelectField label="Tuyến" value={routeId} onChange={(v) => setRouteId(v ? Number(v) : '')} placeholder="Chọn tuyến…" error={errors.route} required
-            options={(matching.length ? matching : routes.data ?? []).map((r) => ({ value: r.id, label: `${r.routeCode} – ${r.name}${r.alternativeOfId ? ' (thay thế)' : ''}` }))} />
-          {routeDetail.data && <RouteMap stops={routeDetail.data.stops} height={300} estimate transportMode={routeDetail.data.transportMode} departure={dep} />}
+            options={matching.map((r) => ({ value: r.id, label: `${r.routeCode} – ${r.name}${r.alternativeOfId ? ' (thay thế)' : ''}` }))} />
+          {selectedRoute && <RouteMap stops={selectedRoute.stops} height={300} estimate transportMode={selectedRoute.transportMode} departure={dep} />}
         </div>
       </Card>
       <Card title="2. Thời gian" icon="bi-clock">
@@ -107,24 +126,26 @@ function PlanForm({ req }: { req: RequestSummary }) {
         </div>
       </Card>
       <Card title="3. Phương tiện" icon="bi-truck-front" subtitle={`Chỉ hiện xe sẵn sàng, đủ sức chứa (${horseCount} ngựa) và không trùng lịch.`}>
-        {!dep || !arr || arr <= dep ? <span className="ir-muted app-text-sm">Chọn thời gian hợp lệ để xem xe khả dụng.</span> : (
-          <AsyncView state={vehicles} isEmpty={(v) => v.length === 0} empty={<Alert tone="warning">Không có xe phù hợp trong khoảng thời gian này. Có thể lưu chuyến trước và gán xe sau.</Alert>}>
-            {(vs) => (
-              <div className="app-grid app-grid-2">
-                <ChoiceCard name="vehicle" checked={vehicleId === ''} onChange={() => setVehicleId('')} title="Gán xe sau" description="Chuyến sẽ ở trạng thái chờ gán xe" />
-                {vs.map((v) => (
-                  <ChoiceCard key={v.id} name="vehicle" checked={vehicleId === v.id} onChange={() => setVehicleId(v.id)} title={`${v.vehicleCode} · ${v.plateNumber}`}
-                    description={`${VehicleTypeLabels[v.vehicleType]} – ${v.capacityHorses} ngựa${v.climateControlled ? ' – điều hòa' : ''}`} extra={v.maintenanceDue ? <Badge tone="warning">Sắp bảo dưỡng</Badge> : undefined} />
-                ))}
-              </div>
-            )}
-          </AsyncView>
+        {!windowOk ? <span className="ir-muted app-text-sm">Chọn thời gian hợp lệ để xem xe khả dụng.</span> : (
+          <div className="ir-stack">
+            <ChoiceCard name="vehicle" checked={vehicleId === ''} onChange={() => setVehicleId('')} title="Gán xe sau" description="Chuyến sẽ ở trạng thái chờ gán xe" />
+            <AsyncView state={{ ...vehicles, data: vehicleRows }} isEmpty={(v) => v.length === 0} empty={<Alert tone="warning">Không có xe phù hợp trong khoảng thời gian này. Có thể lưu chuyến trước và gán xe sau.</Alert>}>
+              {(vs) => (
+                <div className="app-grid app-grid-2">
+                  {vs.map((v) => (
+                    <ChoiceCard key={v.id} name="vehicle" checked={vehicleId === v.id} onChange={() => setVehicleId(v.id)} title={`${v.vehicleCode} · ${v.plateNumber}`}
+                      description={`${VehicleTypeLabels[v.vehicleType]} – ${v.capacityHorses} ngựa${v.climateControlled ? ' – điều hòa' : ''}`} extra={v.maintenanceDue ? <Badge tone="warning">Sắp bảo dưỡng</Badge> : undefined} />
+                  ))}
+                </div>
+              )}
+            </AsyncView>
+          </div>
         )}
       </Card>
       <Card title="4. Tài xế & áp tải" icon="bi-people" subtitle="Chỉ hiện nhân sự hợp lệ và đang rảnh trong khung giờ đã chọn (người bị khóa, hết hạn giấy phép hoặc bận chuyến khác không có trong danh sách)." flush>
         {errors.staff && <div style={{ padding: '12px 16px' }}><Alert tone="error">{errors.staff}</Alert></div>}
         {!windowOk ? <div style={{ padding: '12px 16px' }}><span className="ir-muted app-text-sm">Chọn thời gian hợp lệ để xem nhân sự rảnh.</span></div> :
-        <AsyncView state={staff} isEmpty={(d) => d.length === 0} empty={<EmptyState compact title="Không có nhân sự rảnh trong khung giờ này" />}>
+        <AsyncView state={{ ...staff, data: staffRows }} isEmpty={(d) => d.length === 0} empty={<EmptyState compact title="Không có nhân sự rảnh trong khung giờ này" />}>
           {(d) => <AvailableStaffPicker staff={d} assign={assign} setAssign={setAssign} />}
         </AsyncView>}
       </Card>
@@ -135,7 +156,7 @@ function PlanForm({ req }: { req: RequestSummary }) {
         </div>
       </Card>
       <div className="app-row" style={{ justifyContent: 'flex-end' }}>
-        <Button icon="bi-calendar2-check" onClick={submit} loading={busy}>Tạo chuyến</Button>
+        <Button icon="bi-calendar2-check" onClick={submit} loading={busy} disabled={availabilityPending}>Tạo chuyến</Button>
       </div>
     </div>
   );

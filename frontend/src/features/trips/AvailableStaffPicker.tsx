@@ -26,6 +26,7 @@ export function groupStaff(list: Employee[]): Record<GroupKey, Employee[]> {
 export function AvailableStaffPicker({ staff, assign, setAssign }: { staff: Employee[]; assign: Record<number, StaffRole | ''>; setAssign: Dispatch<SetStateAction<Record<number, StaffRole | ''>>> }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const groups = groupStaff(staff);
+  const leaderId = staff.find((person) => assign[person.userId] === 'TEAM_LEADER')?.userId;
   return (
     <div className="ir-stack" style={{ padding: '4px 16px 16px' }}>
       {GROUPS.filter((g) => groups[g.key].length > 0).map((g) => {
@@ -41,8 +42,8 @@ export function AvailableStaffPicker({ staff, assign, setAssign }: { staff: Empl
                 <div key={e.userId} className="app-row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                   <Cell main={e.fullName} sub={`${e.licenseNumber ? `GP ${e.licenseNumber} · ` : ''}${e.airEscortCertified ? 'Chứng chỉ hàng không · ' : ''}${e.activeAssignments} chuyến đang giao`} />
                   <div style={{ width: 200 }}>
-                    <SelectField size="sm" value={assign[e.userId] ?? ''} onChange={(v) => setAssign((x) => ({ ...x, [e.userId]: v as StaffRole | '' }))} placeholder="Không phân công"
-                      options={rolesFor(e.staffRole).map((r) => ({ value: r, label: StaffRoleLabels[r] }))} />
+                    <SelectField label={<span className="visually-hidden">Phân công {e.fullName}</span>} size="sm" value={assign[e.userId] ?? ''} onChange={(v) => setAssign((x) => ({ ...x, [e.userId]: v as StaffRole | '' }))} placeholder="Không phân công"
+                      options={rolesFor(e.staffRole).map((r) => ({ value: r, label: StaffRoleLabels[r], disabled: r === 'TEAM_LEADER' && leaderId !== undefined && leaderId !== e.userId && assign[e.userId] !== 'TEAM_LEADER' }))} />
                   </div>
                 </div>
               ))}
