@@ -61,4 +61,3 @@ export function IncidentReportModal({ open, onClose, onDone, tripId, horses, loc
     </Modal>
   );
 }
-

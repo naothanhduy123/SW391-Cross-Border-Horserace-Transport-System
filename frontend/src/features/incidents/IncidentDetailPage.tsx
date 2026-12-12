@@ -52,7 +52,6 @@ function ActionModal({ open, inc, onClose, onDone }: { open: boolean; inc: Incid
     </Modal>
   );
 }
-
 function DecideModal({ open, inc, onClose, onDone }: { open: boolean; inc: IncidentDetail; onClose: () => void; onDone: () => void }) {
   const [decision, setDecision] = useState<OperationalDecision | ''>('');
   const [note, setNote] = useState('');
