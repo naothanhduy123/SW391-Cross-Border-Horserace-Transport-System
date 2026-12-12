@@ -20,6 +20,7 @@ export interface RouteLeg {
 export interface RouteEstimate {
   legs: RouteLeg[]; totalKm: number; driveMin: number; dwellMin: number; totalMin: number; skipped: number;
 }
+
 export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
   const R = 6371;
   const rad = (d: number) => (d * Math.PI) / 180;
@@ -63,4 +64,3 @@ export function formatMinutes(min: number): string {
   const r = m % 60;
   return [d ? `${d} ngày` : '', h ? `${h} giờ` : '', r || (!d && !h) ? `${r} phút` : ''].filter(Boolean).join(' ');
 }
-
