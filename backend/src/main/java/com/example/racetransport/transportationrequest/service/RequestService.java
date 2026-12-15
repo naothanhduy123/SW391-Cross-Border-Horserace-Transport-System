@@ -8,17 +8,23 @@ import com.example.racetransport.common.util.Countries;
 import com.example.racetransport.common.util.Guard;
 import com.example.racetransport.common.util.Money;
 import com.example.racetransport.compliance.service.ComplianceService;
+import com.example.racetransport.document.entity.DocumentReviewStatus;
+import com.example.racetransport.document.repository.DocumentRepository;
 import com.example.racetransport.horse.entity.Horse;
 import com.example.racetransport.horse.entity.HorseStatus;
 import com.example.racetransport.horse.entity.StallType;
 import com.example.racetransport.horse.repository.HorseRepository;
 import com.example.racetransport.horse.repository.StallTypeRepository;
+import com.example.racetransport.notification.entity.NotificationType;
+import com.example.racetransport.notification.service.NotificationService;
 import com.example.racetransport.payment.entity.InvoiceStatus;
 import com.example.racetransport.payment.repository.InvoiceRepository;
 import com.example.racetransport.quotation.entity.QuoteType;
 import com.example.racetransport.quotation.repository.QuoteRepository;
+import com.example.racetransport.quotation.service.EstimateService;
 import com.example.racetransport.security.UserPrincipal;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.ComplianceSummary;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.DecisionRequest;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.QuoteRef;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestDetail;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestHorseInput;
@@ -36,6 +42,7 @@ import com.example.racetransport.transportationrequest.repository.RequestStatusH
 import com.example.racetransport.transportationrequest.repository.TransportationRequestRepository;
 import com.example.racetransport.trip.repository.TransportationTripRepository;
 import com.example.racetransport.user.entity.AppUser;
+import com.example.racetransport.user.entity.Role;
 import com.example.racetransport.user.repository.AppUserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -68,6 +75,9 @@ public class RequestService {
     private final RequestAccess access;
     private final RequestWorkflow workflow;
     private final ComplianceService compliance;
+    private final DocumentRepository documents;
+    private final EstimateService estimates;
+    private final NotificationService notifications;
     private final CodeGenerator codes;
     private final Clock clock;
 
@@ -75,7 +85,8 @@ public class RequestService {
                           RequestStatusHistoryRepository histories, HorseRepository horses,
                           StallTypeRepository stallTypes, AppUserRepository users, QuoteRepository quotes,
                           InvoiceRepository invoices, TransportationTripRepository trips, RequestAccess access,
-                          RequestWorkflow workflow, ComplianceService compliance, CodeGenerator codes, Clock clock) {
+                          RequestWorkflow workflow, ComplianceService compliance, DocumentRepository documents,
+                          EstimateService estimates, NotificationService notifications, CodeGenerator codes, Clock clock) {
         this.requests = requests;
         this.requestHorses = requestHorses;
         this.histories = histories;
@@ -88,6 +99,9 @@ public class RequestService {
         this.access = access;
         this.workflow = workflow;
         this.compliance = compliance;
+        this.documents = documents;
+        this.estimates = estimates;
+        this.notifications = notifications;
         this.codes = codes;
         this.clock = clock;
     }
@@ -151,6 +165,165 @@ public class RequestService {
         apply(request, req);
         replaceHorses(actor, request, req.horses());
         return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail submit(UserPrincipal actor, Long id) {
+        TransportationRequest request = access.loadOwned(actor, id);
+        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
+        Guard.state(RequestWorkflow.canTransition(request.getStatus(), RequestStatus.SUBMITTED),
+                "Chỉ gửi được bản nháp hoặc yêu cầu cần bổ sung thông tin");
+        Guard.state(!request.getRequestedDepartureDate().isBefore(LocalDate.now(clock)),
+                "Ngày khởi hành dự kiến đã qua, vui lòng cập nhật");
+        List<RequestHorse> links = requestHorses.findByRequestIdFetch(id);
+        Guard.state(!links.isEmpty(), "Yêu cầu chưa có ngựa nào");
+        for (RequestHorse link : links) {
+            Horse horse = link.getHorse();
+            Guard.state(horse.getOwner().getId().equals(actor.getId()) && horse.getStatus() == HorseStatus.ACTIVE,
+                    "Ngựa không còn thuộc tài khoản hoặc không sẵn sàng vận chuyển");
+            Guard.state(Boolean.TRUE.equals(link.getStallType().getActive()), "Loại chuồng không còn khả dụng");
+        }
+
+        boolean resubmit = request.getStatus() == RequestStatus.INFORMATION_REQUIRED;
+        AppUser customer = request.getCustomer();
+        workflow.transition(request, RequestStatus.SUBMITTED, customer,
+                resubmit ? "Khách hàng gửi lại sau khi bổ sung" : "Khách hàng gửi yêu cầu");
+        compliance.generateChecklist(request, customer);
+        estimates.generateEstimate(request, customer);
+        notifications.notifyRole(Role.TRANSPORT_SPECIALIST, NotificationType.ACTION_REQUIRED,
+                (resubmit ? "Yêu cầu được gửi lại: " : "Yêu cầu mới cần rà soát: ") + request.getRequestNumber(),
+                "Khách hàng " + customer.getFullName() + " đã gửi yêu cầu vận chuyển "
+                        + Countries.name(request.getOriginCountry()) + " → " + Countries.name(request.getDestinationCountry()) + ".",
+                NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail cancel(UserPrincipal actor, Long id, DecisionRequest body) {
+        if (!actor.isCustomer() && !actor.isManager()) {
+            throw new ForbiddenException("Chỉ khách hàng hoặc Logistics Manager được hủy yêu cầu");
+        }
+        TransportationRequest request = access.loadVisible(actor, id);
+        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
+        String note = noteOr(body, "Hủy yêu cầu");
+        workflow.transition(request, RequestStatus.CANCELLED, users.getReferenceById(actor.getId()), note);
+        request.setLastDecisionNote(note);
+        estimates.closeOpenQuotes(request);
+        if (actor.isManager()) {
+            notifications.notify(request.getCustomer(), NotificationType.WARNING,
+                    "Yêu cầu " + request.getRequestNumber() + " đã bị hủy", note, NotificationService.REF_REQUEST, id);
+        } else if (request.getSubmittedAt() != null) {
+            notifications.notifyRole(Role.LOGISTICS_MANAGER, NotificationType.INFO,
+                    "Khách hàng hủy yêu cầu " + request.getRequestNumber(), note, NotificationService.REF_REQUEST, id);
+        }
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail startDocumentReview(UserPrincipal actor, Long id) {
+        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST);
+        workflow.transition(request, RequestStatus.UNDER_DOCUMENT_REVIEW, users.getReferenceById(actor.getId()),
+                "Bắt đầu rà soát tài liệu");
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail completeDocumentReview(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST);
+        checkPendingDocuments(id);
+        workflow.transition(request, RequestStatus.COMPLIANCE_REVIEW, users.getReferenceById(actor.getId()),
+                noteOr(body, "Hoàn tất rà soát tài liệu"));
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail completeCompliance(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST);
+        checkCompliance(id);
+        workflow.transition(request, RequestStatus.PENDING_MANAGER_APPROVAL, users.getReferenceById(actor.getId()),
+                noteOr(body, "Hồ sơ tuân thủ đầy đủ"));
+        notifications.notifyRole(Role.LOGISTICS_MANAGER, NotificationType.ACTION_REQUIRED,
+                "Chờ phê duyệt: " + request.getRequestNumber(), "Hồ sơ tuân thủ đã đầy đủ, cần quyết định phê duyệt.",
+                NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail requestInformation(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST, Role.LOGISTICS_MANAGER);
+        Guard.state(canRequestInformation(actor, request.getStatus()), "Yêu cầu không còn ở bước rà soát của bạn");
+        String note = noteOr(body, "");
+        Guard.input(!note.isEmpty(), "Cần ghi rõ thông tin hoặc tài liệu cần bổ sung");
+        workflow.transition(request, RequestStatus.INFORMATION_REQUIRED, users.getReferenceById(actor.getId()), note);
+        request.setLastDecisionNote(note);
+        notifications.notify(request.getCustomer(), NotificationType.ACTION_REQUIRED,
+                "Cần bổ sung thông tin cho " + request.getRequestNumber(), note, NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail approve(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.LOGISTICS_MANAGER);
+        Guard.state(request.getStatus() == RequestStatus.PENDING_MANAGER_APPROVAL,
+                "Yêu cầu chưa được chuyển cho quản lý phê duyệt");
+        // Tài liệu và checklist có thể thay đổi sau khi chuyên viên chuyển hồ sơ.
+        checkCompliance(id);
+        String note = noteOr(body, "Phê duyệt yêu cầu");
+        workflow.transition(request, RequestStatus.APPROVED, users.getReferenceById(actor.getId()), note);
+        request.setLastDecisionNote(note);
+        notifications.notify(request.getCustomer(), NotificationType.SUCCESS,
+                "Yêu cầu " + request.getRequestNumber() + " đã được phê duyệt",
+                "Báo giá cuối sẽ được gửi sau khi đội vận hành xác nhận chi phí.",
+                NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail reject(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.LOGISTICS_MANAGER);
+        String note = noteOr(body, "");
+        Guard.input(!note.isEmpty(), "Cần ghi lý do từ chối");
+        workflow.transition(request, RequestStatus.REJECTED, users.getReferenceById(actor.getId()), note);
+        request.setLastDecisionNote(note);
+        estimates.closeOpenQuotes(request);
+        notifications.notify(request.getCustomer(), NotificationType.WARNING,
+                "Yêu cầu " + request.getRequestNumber() + " bị từ chối", note, NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    private boolean canRequestInformation(UserPrincipal actor, RequestStatus status) {
+        return RequestWorkflow.canTransition(status, RequestStatus.INFORMATION_REQUIRED)
+                && (actor.isManager() || (actor.isSpecialist() && status != RequestStatus.PENDING_MANAGER_APPROVAL));
+    }
+
+    private TransportationRequest loadForReview(UserPrincipal actor, Long id, Role... roles) {
+        if (!List.of(roles).contains(actor.getRole())) {
+            throw new ForbiddenException("Bạn không có quyền thực hiện thao tác thẩm định này");
+        }
+        TransportationRequest request = access.loadVisible(actor, id);
+        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
+        return request;
+    }
+
+    private long pendingDocuments(Long id) {
+        return documents.countByRequestIdAndReviewStatus(id, DocumentReviewStatus.PENDING_REVIEW);
+    }
+
+    private void checkPendingDocuments(Long id) {
+        long pending = pendingDocuments(id);
+        Guard.state(pending == 0, "Còn " + pending + " tài liệu chờ rà soát");
+    }
+
+    private void checkCompliance(Long id) {
+        checkPendingDocuments(id);
+        ComplianceSummary summary = compliance.summary(id);
+        Guard.state(summary.total() > 0, "Yêu cầu chưa có checklist tuân thủ bắt buộc");
+        Guard.state(summary.complete(), "Còn " + (summary.total() - summary.approved())
+                + " mục bắt buộc chưa được duyệt hoặc miễn trừ");
+    }
+
+    private String noteOr(DecisionRequest body, String fallback) {
+        return body == null || body.note() == null || body.note().isBlank() ? fallback : body.note().strip();
     }
 
     private void validate(RequestUpsert req) {
@@ -256,21 +429,58 @@ public class RequestService {
                 request.getDeclaredValueTotal(), request.getCurrency(), request.getSpecialRequirements(), request.getNotes(),
                 request.getStatus(), request.getLastDecisionNote(), request.getCreatedAt(), request.getSubmittedAt(),
                 request.getApprovedAt(), request.getCompletedAt(), horseList, history, checklist, estimate, latest,
-                invoiceId, tripRefs, allowedActions(actor, request));
+                invoiceId, tripRefs, allowedActions(actor, request, checklist));
     }
 
-    private List<String> allowedActions(UserPrincipal actor, TransportationRequest request) {
+    private List<String> allowedActions(UserPrincipal actor, TransportationRequest request, ComplianceSummary checklist) {
         List<String> actions = new ArrayList<>();
         if (Boolean.TRUE.equals(request.getArchived())) {
             return actions;
         }
-        if (access.isOwner(actor, request)) {
+        boolean owner = access.isOwner(actor, request);
+        if (owner) {
             if (RequestWorkflow.EDITABLE.contains(request.getStatus())) {
                 actions.add("EDIT");
+                actions.add("SUBMIT");
                 actions.add("UPLOAD_DOCUMENT");
             } else if (RequestWorkflow.IN_REVIEW.contains(request.getStatus())) {
                 actions.add("UPLOAD_DOCUMENT");
             }
+        }
+        RequestStatus status = request.getStatus();
+        if (actor.isSpecialist()) {
+            if (status == RequestStatus.SUBMITTED) {
+                actions.add("START_REVIEW");
+            }
+            if (status == RequestStatus.UNDER_DOCUMENT_REVIEW && pendingDocuments(request.getId()) == 0) {
+                actions.add("COMPLETE_DOCUMENT_REVIEW");
+            }
+            if (status == RequestStatus.COMPLIANCE_REVIEW && checklist.complete()
+                    && pendingDocuments(request.getId()) == 0) {
+                actions.add("COMPLETE_COMPLIANCE");
+            }
+        }
+        if (canRequestInformation(actor, status)) {
+            if (actor.isSpecialist()) {
+                actions.add("REVIEW_DOCUMENTS");
+            }
+            actions.add("REQUEST_INFORMATION");
+        }
+        if (actor.isManager()) {
+            if (status == RequestStatus.PENDING_MANAGER_APPROVAL && checklist.complete()
+                    && pendingDocuments(request.getId()) == 0) {
+                actions.add("APPROVE");
+            }
+            if (RequestWorkflow.canTransition(status, RequestStatus.REJECTED)) {
+                actions.add("REJECT");
+            }
+            if (status == RequestStatus.APPROVED || status == RequestStatus.QUOTE_SENT
+                    || status == RequestStatus.QUOTE_REJECTED) {
+                actions.add("BUILD_QUOTE");
+            }
+        }
+        if ((owner || actor.isManager()) && RequestWorkflow.canTransition(status, RequestStatus.CANCELLED)) {
+            actions.add("CANCEL");
         }
         return actions;
     }
