@@ -8,6 +8,8 @@ import com.example.racetransport.common.util.Countries;
 import com.example.racetransport.common.util.Guard;
 import com.example.racetransport.common.util.Money;
 import com.example.racetransport.compliance.service.ComplianceService;
+import com.example.racetransport.document.entity.DocumentReviewStatus;
+import com.example.racetransport.document.repository.DocumentRepository;
 import com.example.racetransport.horse.entity.Horse;
 import com.example.racetransport.horse.entity.HorseStatus;
 import com.example.racetransport.horse.entity.StallType;
@@ -73,6 +75,7 @@ public class RequestService {
     private final RequestAccess access;
     private final RequestWorkflow workflow;
     private final ComplianceService compliance;
+    private final DocumentRepository documents;
     private final EstimateService estimates;
     private final NotificationService notifications;
     private final CodeGenerator codes;
@@ -82,8 +85,8 @@ public class RequestService {
                           RequestStatusHistoryRepository histories, HorseRepository horses,
                           StallTypeRepository stallTypes, AppUserRepository users, QuoteRepository quotes,
                           InvoiceRepository invoices, TransportationTripRepository trips, RequestAccess access,
-                          RequestWorkflow workflow, ComplianceService compliance, EstimateService estimates,
-                          NotificationService notifications, CodeGenerator codes, Clock clock) {
+                          RequestWorkflow workflow, ComplianceService compliance, DocumentRepository documents,
+                          EstimateService estimates, NotificationService notifications, CodeGenerator codes, Clock clock) {
         this.requests = requests;
         this.requestHorses = requestHorses;
         this.histories = histories;
@@ -96,6 +99,7 @@ public class RequestService {
         this.access = access;
         this.workflow = workflow;
         this.compliance = compliance;
+        this.documents = documents;
         this.estimates = estimates;
         this.notifications = notifications;
         this.codes = codes;
@@ -215,6 +219,61 @@ public class RequestService {
         return toDetail(actor, request);
     }
 
+    @Transactional
+    public RequestDetail startDocumentReview(UserPrincipal actor, Long id) {
+        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST);
+        workflow.transition(request, RequestStatus.UNDER_DOCUMENT_REVIEW, users.getReferenceById(actor.getId()),
+                "Bắt đầu rà soát tài liệu");
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail completeDocumentReview(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST);
+        checkPendingDocuments(id);
+        workflow.transition(request, RequestStatus.COMPLIANCE_REVIEW, users.getReferenceById(actor.getId()),
+                noteOr(body, "Hoàn tất rà soát tài liệu"));
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail completeCompliance(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST);
+        checkCompliance(id);
+        workflow.transition(request, RequestStatus.PENDING_MANAGER_APPROVAL, users.getReferenceById(actor.getId()),
+                noteOr(body, "Hồ sơ tuân thủ đầy đủ"));
+        notifications.notifyRole(Role.LOGISTICS_MANAGER, NotificationType.ACTION_REQUIRED,
+                "Chờ phê duyệt: " + request.getRequestNumber(), "Hồ sơ tuân thủ đã đầy đủ, cần quyết định phê duyệt.",
+                NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    private TransportationRequest loadForReview(UserPrincipal actor, Long id, Role... roles) {
+        if (!List.of(roles).contains(actor.getRole())) {
+            throw new ForbiddenException("Bạn không có quyền thực hiện thao tác thẩm định này");
+        }
+        TransportationRequest request = access.loadVisible(actor, id);
+        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
+        return request;
+    }
+
+    private void checkPendingDocuments(Long id) {
+        long pending = documents.countByRequestIdAndReviewStatus(id, DocumentReviewStatus.PENDING_REVIEW);
+        Guard.state(pending == 0, "Còn " + pending + " tài liệu chờ rà soát");
+    }
+
+    private void checkCompliance(Long id) {
+        checkPendingDocuments(id);
+        ComplianceSummary summary = compliance.summary(id);
+        Guard.state(summary.total() > 0, "Yêu cầu chưa có checklist tuân thủ bắt buộc");
+        Guard.state(summary.complete(), "Còn " + (summary.total() - summary.approved())
+                + " mục bắt buộc chưa được duyệt hoặc miễn trừ");
+    }
+
+    private String noteOr(DecisionRequest body, String fallback) {
+        return body == null || body.note() == null || body.note().isBlank() ? fallback : body.note().strip();
+    }
+
     private void validate(RequestUpsert req) {
         Guard.input(Countries.isSupported(req.originCountry()), "Quốc gia đi không được hỗ trợ");
         Guard.input(Countries.isSupported(req.destinationCountry()), "Quốc gia đến không được hỗ trợ");
@@ -318,10 +377,10 @@ public class RequestService {
                 request.getDeclaredValueTotal(), request.getCurrency(), request.getSpecialRequirements(), request.getNotes(),
                 request.getStatus(), request.getLastDecisionNote(), request.getCreatedAt(), request.getSubmittedAt(),
                 request.getApprovedAt(), request.getCompletedAt(), horseList, history, checklist, estimate, latest,
-                invoiceId, tripRefs, allowedActions(actor, request));
+                invoiceId, tripRefs, allowedActions(actor, request, checklist));
     }
 
-    private List<String> allowedActions(UserPrincipal actor, TransportationRequest request) {
+    private List<String> allowedActions(UserPrincipal actor, TransportationRequest request, ComplianceSummary checklist) {
         List<String> actions = new ArrayList<>();
         if (Boolean.TRUE.equals(request.getArchived())) {
             return actions;
@@ -336,7 +395,22 @@ public class RequestService {
                 actions.add("UPLOAD_DOCUMENT");
             }
         }
-        if ((owner || actor.isManager()) && RequestWorkflow.canTransition(request.getStatus(), RequestStatus.CANCELLED)) {
+        RequestStatus status = request.getStatus();
+        if (actor.isSpecialist()) {
+            if (status == RequestStatus.SUBMITTED) {
+                actions.add("START_REVIEW");
+            }
+            if (status == RequestStatus.UNDER_DOCUMENT_REVIEW) {
+                actions.add("COMPLETE_DOCUMENT_REVIEW");
+            }
+            if (status == RequestStatus.COMPLIANCE_REVIEW && checklist.complete()) {
+                actions.add("COMPLETE_COMPLIANCE");
+            }
+            if (RequestWorkflow.IN_REVIEW.contains(status) && status != RequestStatus.PENDING_MANAGER_APPROVAL) {
+                actions.add("REVIEW_DOCUMENTS");
+            }
+        }
+        if ((owner || actor.isManager()) && RequestWorkflow.canTransition(status, RequestStatus.CANCELLED)) {
             actions.add("CANCEL");
         }
         return actions;

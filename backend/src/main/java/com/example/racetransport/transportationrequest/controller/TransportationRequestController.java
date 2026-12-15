@@ -76,4 +76,24 @@ public class TransportationRequestController {
                                 @Valid @RequestBody(required = false) DecisionRequest body) {
         return service.cancel(actor, id, body);
     }
+
+    @PostMapping("/{id}/start-review")
+    @PreAuthorize("hasRole('TRANSPORT_SPECIALIST')")
+    public RequestDetail startReview(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id) {
+        return service.startDocumentReview(actor, id);
+    }
+
+    @PostMapping("/{id}/complete-document-review")
+    @PreAuthorize("hasRole('TRANSPORT_SPECIALIST')")
+    public RequestDetail completeDocumentReview(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                                @Valid @RequestBody(required = false) DecisionRequest body) {
+        return service.completeDocumentReview(actor, id, body);
+    }
+
+    @PostMapping("/{id}/complete-compliance")
+    @PreAuthorize("hasRole('TRANSPORT_SPECIALIST')")
+    public RequestDetail completeCompliance(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                            @Valid @RequestBody(required = false) DecisionRequest body) {
+        return service.completeCompliance(actor, id, body);
+    }
 }
