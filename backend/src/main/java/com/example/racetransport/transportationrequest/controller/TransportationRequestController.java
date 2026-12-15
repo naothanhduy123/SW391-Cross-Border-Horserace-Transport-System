@@ -96,4 +96,25 @@ public class TransportationRequestController {
                                             @Valid @RequestBody(required = false) DecisionRequest body) {
         return service.completeCompliance(actor, id, body);
     }
+
+    @PostMapping("/{id}/request-information")
+    @PreAuthorize("hasAnyRole('TRANSPORT_SPECIALIST','LOGISTICS_MANAGER')")
+    public RequestDetail requestInformation(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                            @Valid @RequestBody DecisionRequest body) {
+        return service.requestInformation(actor, id, body);
+    }
+
+    @PostMapping("/{id}/approve")
+    @PreAuthorize("hasRole('LOGISTICS_MANAGER')")
+    public RequestDetail approve(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                 @Valid @RequestBody(required = false) DecisionRequest body) {
+        return service.approve(actor, id, body);
+    }
+
+    @PostMapping("/{id}/reject")
+    @PreAuthorize("hasRole('LOGISTICS_MANAGER')")
+    public RequestDetail reject(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                @Valid @RequestBody DecisionRequest body) {
+        return service.reject(actor, id, body);
+    }
 }

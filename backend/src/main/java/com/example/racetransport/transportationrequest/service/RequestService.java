@@ -205,7 +205,7 @@ public class RequestService {
         }
         TransportationRequest request = access.loadVisible(actor, id);
         Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
-        String note = body == null || body.note() == null || body.note().isBlank() ? "Hủy yêu cầu" : body.note().trim();
+        String note = noteOr(body, "Hủy yêu cầu");
         workflow.transition(request, RequestStatus.CANCELLED, users.getReferenceById(actor.getId()), note);
         request.setLastDecisionNote(note);
         estimates.closeOpenQuotes(request);
@@ -248,6 +248,54 @@ public class RequestService {
         return toDetail(actor, request);
     }
 
+    @Transactional
+    public RequestDetail requestInformation(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST, Role.LOGISTICS_MANAGER);
+        Guard.state(canRequestInformation(actor, request.getStatus()), "Yêu cầu không còn ở bước rà soát của bạn");
+        String note = noteOr(body, "");
+        Guard.input(!note.isEmpty(), "Cần ghi rõ thông tin hoặc tài liệu cần bổ sung");
+        workflow.transition(request, RequestStatus.INFORMATION_REQUIRED, users.getReferenceById(actor.getId()), note);
+        request.setLastDecisionNote(note);
+        notifications.notify(request.getCustomer(), NotificationType.ACTION_REQUIRED,
+                "Cần bổ sung thông tin cho " + request.getRequestNumber(), note, NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail approve(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.LOGISTICS_MANAGER);
+        Guard.state(request.getStatus() == RequestStatus.PENDING_MANAGER_APPROVAL,
+                "Yêu cầu chưa được chuyển cho quản lý phê duyệt");
+        // Tài liệu và checklist có thể thay đổi sau khi chuyên viên chuyển hồ sơ.
+        checkCompliance(id);
+        String note = noteOr(body, "Phê duyệt yêu cầu");
+        workflow.transition(request, RequestStatus.APPROVED, users.getReferenceById(actor.getId()), note);
+        request.setLastDecisionNote(note);
+        notifications.notify(request.getCustomer(), NotificationType.SUCCESS,
+                "Yêu cầu " + request.getRequestNumber() + " đã được phê duyệt",
+                "Báo giá cuối sẽ được gửi sau khi đội vận hành xác nhận chi phí.",
+                NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail reject(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest request = loadForReview(actor, id, Role.LOGISTICS_MANAGER);
+        String note = noteOr(body, "");
+        Guard.input(!note.isEmpty(), "Cần ghi lý do từ chối");
+        workflow.transition(request, RequestStatus.REJECTED, users.getReferenceById(actor.getId()), note);
+        request.setLastDecisionNote(note);
+        estimates.closeOpenQuotes(request);
+        notifications.notify(request.getCustomer(), NotificationType.WARNING,
+                "Yêu cầu " + request.getRequestNumber() + " bị từ chối", note, NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    private boolean canRequestInformation(UserPrincipal actor, RequestStatus status) {
+        return RequestWorkflow.canTransition(status, RequestStatus.INFORMATION_REQUIRED)
+                && (actor.isManager() || (actor.isSpecialist() && status != RequestStatus.PENDING_MANAGER_APPROVAL));
+    }
+
     private TransportationRequest loadForReview(UserPrincipal actor, Long id, Role... roles) {
         if (!List.of(roles).contains(actor.getRole())) {
             throw new ForbiddenException("Bạn không có quyền thực hiện thao tác thẩm định này");
@@ -257,8 +305,12 @@ public class RequestService {
         return request;
     }
 
+    private long pendingDocuments(Long id) {
+        return documents.countByRequestIdAndReviewStatus(id, DocumentReviewStatus.PENDING_REVIEW);
+    }
+
     private void checkPendingDocuments(Long id) {
-        long pending = documents.countByRequestIdAndReviewStatus(id, DocumentReviewStatus.PENDING_REVIEW);
+        long pending = pendingDocuments(id);
         Guard.state(pending == 0, "Còn " + pending + " tài liệu chờ rà soát");
     }
 
@@ -400,14 +452,31 @@ public class RequestService {
             if (status == RequestStatus.SUBMITTED) {
                 actions.add("START_REVIEW");
             }
-            if (status == RequestStatus.UNDER_DOCUMENT_REVIEW) {
+            if (status == RequestStatus.UNDER_DOCUMENT_REVIEW && pendingDocuments(request.getId()) == 0) {
                 actions.add("COMPLETE_DOCUMENT_REVIEW");
             }
-            if (status == RequestStatus.COMPLIANCE_REVIEW && checklist.complete()) {
+            if (status == RequestStatus.COMPLIANCE_REVIEW && checklist.complete()
+                    && pendingDocuments(request.getId()) == 0) {
                 actions.add("COMPLETE_COMPLIANCE");
             }
-            if (RequestWorkflow.IN_REVIEW.contains(status) && status != RequestStatus.PENDING_MANAGER_APPROVAL) {
+        }
+        if (canRequestInformation(actor, status)) {
+            if (actor.isSpecialist()) {
                 actions.add("REVIEW_DOCUMENTS");
+            }
+            actions.add("REQUEST_INFORMATION");
+        }
+        if (actor.isManager()) {
+            if (status == RequestStatus.PENDING_MANAGER_APPROVAL && checklist.complete()
+                    && pendingDocuments(request.getId()) == 0) {
+                actions.add("APPROVE");
+            }
+            if (RequestWorkflow.canTransition(status, RequestStatus.REJECTED)) {
+                actions.add("REJECT");
+            }
+            if (status == RequestStatus.APPROVED || status == RequestStatus.QUOTE_SENT
+                    || status == RequestStatus.QUOTE_REJECTED) {
+                actions.add("BUILD_QUOTE");
             }
         }
         if ((owner || actor.isManager()) && RequestWorkflow.canTransition(status, RequestStatus.CANCELLED)) {
