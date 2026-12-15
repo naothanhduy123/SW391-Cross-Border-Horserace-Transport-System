@@ -2,6 +2,7 @@ package com.example.racetransport.transportationrequest.controller;
 
 import com.example.racetransport.common.response.PageResponse;
 import com.example.racetransport.security.UserPrincipal;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.DecisionRequest;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestDetail;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestSummary;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestUpsert;
@@ -61,5 +62,18 @@ public class TransportationRequestController {
     public RequestDetail update(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
                                 @Valid @RequestBody RequestUpsert req) {
         return service.update(actor, id, req);
+    }
+
+    @PostMapping("/{id}/submit")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public RequestDetail submit(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id) {
+        return service.submit(actor, id);
+    }
+
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('CUSTOMER','LOGISTICS_MANAGER')")
+    public RequestDetail cancel(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                @Valid @RequestBody(required = false) DecisionRequest body) {
+        return service.cancel(actor, id, body);
     }
 }

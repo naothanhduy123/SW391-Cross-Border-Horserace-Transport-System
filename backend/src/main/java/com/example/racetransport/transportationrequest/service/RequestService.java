@@ -13,12 +13,16 @@ import com.example.racetransport.horse.entity.HorseStatus;
 import com.example.racetransport.horse.entity.StallType;
 import com.example.racetransport.horse.repository.HorseRepository;
 import com.example.racetransport.horse.repository.StallTypeRepository;
+import com.example.racetransport.notification.entity.NotificationType;
+import com.example.racetransport.notification.service.NotificationService;
 import com.example.racetransport.payment.entity.InvoiceStatus;
 import com.example.racetransport.payment.repository.InvoiceRepository;
 import com.example.racetransport.quotation.entity.QuoteType;
 import com.example.racetransport.quotation.repository.QuoteRepository;
+import com.example.racetransport.quotation.service.EstimateService;
 import com.example.racetransport.security.UserPrincipal;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.ComplianceSummary;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.DecisionRequest;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.QuoteRef;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestDetail;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestHorseInput;
@@ -36,6 +40,7 @@ import com.example.racetransport.transportationrequest.repository.RequestStatusH
 import com.example.racetransport.transportationrequest.repository.TransportationRequestRepository;
 import com.example.racetransport.trip.repository.TransportationTripRepository;
 import com.example.racetransport.user.entity.AppUser;
+import com.example.racetransport.user.entity.Role;
 import com.example.racetransport.user.repository.AppUserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -68,6 +73,8 @@ public class RequestService {
     private final RequestAccess access;
     private final RequestWorkflow workflow;
     private final ComplianceService compliance;
+    private final EstimateService estimates;
+    private final NotificationService notifications;
     private final CodeGenerator codes;
     private final Clock clock;
 
@@ -75,7 +82,8 @@ public class RequestService {
                           RequestStatusHistoryRepository histories, HorseRepository horses,
                           StallTypeRepository stallTypes, AppUserRepository users, QuoteRepository quotes,
                           InvoiceRepository invoices, TransportationTripRepository trips, RequestAccess access,
-                          RequestWorkflow workflow, ComplianceService compliance, CodeGenerator codes, Clock clock) {
+                          RequestWorkflow workflow, ComplianceService compliance, EstimateService estimates,
+                          NotificationService notifications, CodeGenerator codes, Clock clock) {
         this.requests = requests;
         this.requestHorses = requestHorses;
         this.histories = histories;
@@ -88,6 +96,8 @@ public class RequestService {
         this.access = access;
         this.workflow = workflow;
         this.compliance = compliance;
+        this.estimates = estimates;
+        this.notifications = notifications;
         this.codes = codes;
         this.clock = clock;
     }
@@ -150,6 +160,58 @@ public class RequestService {
         validate(req);
         apply(request, req);
         replaceHorses(actor, request, req.horses());
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail submit(UserPrincipal actor, Long id) {
+        TransportationRequest request = access.loadOwned(actor, id);
+        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
+        Guard.state(RequestWorkflow.canTransition(request.getStatus(), RequestStatus.SUBMITTED),
+                "Chỉ gửi được bản nháp hoặc yêu cầu cần bổ sung thông tin");
+        Guard.state(!request.getRequestedDepartureDate().isBefore(LocalDate.now(clock)),
+                "Ngày khởi hành dự kiến đã qua, vui lòng cập nhật");
+        List<RequestHorse> links = requestHorses.findByRequestIdFetch(id);
+        Guard.state(!links.isEmpty(), "Yêu cầu chưa có ngựa nào");
+        for (RequestHorse link : links) {
+            Horse horse = link.getHorse();
+            Guard.state(horse.getOwner().getId().equals(actor.getId()) && horse.getStatus() == HorseStatus.ACTIVE,
+                    "Ngựa không còn thuộc tài khoản hoặc không sẵn sàng vận chuyển");
+            Guard.state(Boolean.TRUE.equals(link.getStallType().getActive()), "Loại chuồng không còn khả dụng");
+        }
+
+        boolean resubmit = request.getStatus() == RequestStatus.INFORMATION_REQUIRED;
+        AppUser customer = request.getCustomer();
+        workflow.transition(request, RequestStatus.SUBMITTED, customer,
+                resubmit ? "Khách hàng gửi lại sau khi bổ sung" : "Khách hàng gửi yêu cầu");
+        compliance.generateChecklist(request, customer);
+        estimates.generateEstimate(request, customer);
+        notifications.notifyRole(Role.TRANSPORT_SPECIALIST, NotificationType.ACTION_REQUIRED,
+                (resubmit ? "Yêu cầu được gửi lại: " : "Yêu cầu mới cần rà soát: ") + request.getRequestNumber(),
+                "Khách hàng " + customer.getFullName() + " đã gửi yêu cầu vận chuyển "
+                        + Countries.name(request.getOriginCountry()) + " → " + Countries.name(request.getDestinationCountry()) + ".",
+                NotificationService.REF_REQUEST, id);
+        return toDetail(actor, request);
+    }
+
+    @Transactional
+    public RequestDetail cancel(UserPrincipal actor, Long id, DecisionRequest body) {
+        if (!actor.isCustomer() && !actor.isManager()) {
+            throw new ForbiddenException("Chỉ khách hàng hoặc Logistics Manager được hủy yêu cầu");
+        }
+        TransportationRequest request = access.loadVisible(actor, id);
+        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
+        String note = body == null || body.note() == null || body.note().isBlank() ? "Hủy yêu cầu" : body.note().trim();
+        workflow.transition(request, RequestStatus.CANCELLED, users.getReferenceById(actor.getId()), note);
+        request.setLastDecisionNote(note);
+        estimates.closeOpenQuotes(request);
+        if (actor.isManager()) {
+            notifications.notify(request.getCustomer(), NotificationType.WARNING,
+                    "Yêu cầu " + request.getRequestNumber() + " đã bị hủy", note, NotificationService.REF_REQUEST, id);
+        } else if (request.getSubmittedAt() != null) {
+            notifications.notifyRole(Role.LOGISTICS_MANAGER, NotificationType.INFO,
+                    "Khách hàng hủy yêu cầu " + request.getRequestNumber(), note, NotificationService.REF_REQUEST, id);
+        }
         return toDetail(actor, request);
     }
 
@@ -264,13 +326,18 @@ public class RequestService {
         if (Boolean.TRUE.equals(request.getArchived())) {
             return actions;
         }
-        if (access.isOwner(actor, request)) {
+        boolean owner = access.isOwner(actor, request);
+        if (owner) {
             if (RequestWorkflow.EDITABLE.contains(request.getStatus())) {
                 actions.add("EDIT");
+                actions.add("SUBMIT");
                 actions.add("UPLOAD_DOCUMENT");
             } else if (RequestWorkflow.IN_REVIEW.contains(request.getStatus())) {
                 actions.add("UPLOAD_DOCUMENT");
             }
+        }
+        if ((owner || actor.isManager()) && RequestWorkflow.canTransition(request.getStatus(), RequestStatus.CANCELLED)) {
+            actions.add("CANCEL");
         }
         return actions;
     }
