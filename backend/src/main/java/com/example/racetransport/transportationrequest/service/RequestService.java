@@ -180,8 +180,30 @@ public class RequestService {
         Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
         Set<RequestStatus> allowed = actor.isManager() ? RequestWorkflow.TERMINAL : CUSTOMER_ARCHIVABLE;
         Guard.state(allowed.contains(request.getStatus()), "Không thể lưu trữ yêu cầu ở trạng thái hiện tại");
+        markArchived(request, LocalDateTime.now(clock));
+    }
+
+    @Transactional
+    public int archiveFinished(UserPrincipal actor, int olderThanDays) {
+        if (!actor.isManager()) {
+            throw new ForbiddenException("Chỉ Logistics Manager được lưu trữ hàng loạt yêu cầu");
+        }
+        Guard.input(olderThanDays >= 0, "Số ngày không được âm");
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime cutoff = now.minusDays(olderThanDays);
+        int count = 0;
+        for (TransportationRequest request : requests.findByStatusInAndArchivedFalse(RequestWorkflow.TERMINAL)) {
+            if (!request.getUpdatedAt().isAfter(cutoff)) {
+                markArchived(request, now);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void markArchived(TransportationRequest request, LocalDateTime now) {
         request.setArchived(true);
-        request.setArchivedAt(LocalDateTime.now(clock));
+        request.setArchivedAt(now);
     }
 
     @Transactional

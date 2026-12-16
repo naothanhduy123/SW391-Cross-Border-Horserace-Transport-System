@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -26,8 +27,10 @@ import com.example.racetransport.transportationrequest.entity.RequestStatus;
 import com.example.racetransport.transportationrequest.repository.TransportationRequestRepository;
 import com.example.racetransport.user.entity.Role;
 import com.jayway.jsonpath.JsonPath;
+import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -219,6 +222,63 @@ class RequestCrudIntegrationTest extends IntegrationTestSupport {
         archive(owner, completed).andExpect(status().isConflict());
         archive(manager, completed).andExpect(status().isOk());
         assertEquals(RequestStatus.COMPLETED, requests.findById(completed).orElseThrow().getStatus());
+    }
+
+    @Test
+    void bulkArchiveRequiresManagerAndNonNegativeAge() throws Exception {
+        String owner = register(email());
+        String managerEmail = email();
+        staff(managerEmail, Role.LOGISTICS_MANAGER);
+        String manager = login(managerEmail);
+        long id = createDraft(owner, createHorse(owner));
+        action(owner, id, "cancel").andExpect(status().isOk());
+
+        mvc.perform(post(PATH + "/archive-finished").header("Authorization", bearer(owner)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(PATH + "/archive-finished").param("olderThanDays", "-1")
+                        .header("Authorization", bearer(manager)))
+                .andExpect(status().isBadRequest());
+        assertFalse(requests.findById(id).orElseThrow().getArchived());
+    }
+
+    @Test
+    @Transactional
+    void bulkArchiveOnlyCountsEligibleRequestsOnce(@Autowired EntityManager entityManager) throws Exception {
+        String managerEmail = email();
+        staff(managerEmail, Role.LOGISTICS_MANAGER);
+        String manager = login(managerEmail);
+        String owner = register(email());
+        long horse = createHorse(owner);
+        // Dọn dữ liệu các test trước trong giao dịch tự rollback để đếm riêng các yêu cầu bên dưới.
+        mvc.perform(post(PATH + "/archive-finished").header("Authorization", bearer(manager)))
+                .andExpect(status().isOk());
+        long old = createDraft(owner, horse);
+        long recent = createDraft(owner, horse);
+        long rejected = createDraft(owner, horse);
+        long active = createDraft(owner, horse);
+        long draft = createDraft(owner, horse);
+        setStatus(old, RequestStatus.COMPLETED);
+        setStatus(recent, RequestStatus.CANCELLED);
+        setStatus(rejected, RequestStatus.REJECTED);
+        setStatus(active, RequestStatus.SUBMITTED);
+        entityManager.flush();
+        entityManager.createQuery("update TransportationRequest r set r.updatedAt = :date where r.id = :id")
+                .setParameter("date", LocalDateTime.now(clock).minusDays(10))
+                .setParameter("id", old).executeUpdate();
+        entityManager.clear();
+
+        mvc.perform(post(PATH + "/archive-finished").param("olderThanDays", "7")
+                        .header("Authorization", bearer(manager)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.archived").value(1));
+        assertNotNull(requests.findById(old).orElseThrow().getArchivedAt());
+        mvc.perform(post(PATH + "/archive-finished").header("Authorization", bearer(manager)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.archived").value(2));
+        mvc.perform(post(PATH + "/archive-finished").param("olderThanDays", "0")
+                        .header("Authorization", bearer(manager)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.archived").value(0));
+        mvc.perform(get(PATH).header("Authorization", bearer(owner)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[*].id", hasItems((int) active, (int) draft)));
     }
 
     @Test

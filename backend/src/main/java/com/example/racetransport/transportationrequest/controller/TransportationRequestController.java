@@ -73,6 +73,13 @@ public class TransportationRequestController {
         return Map.of("archived", true);
     }
 
+    @PostMapping("/archive-finished")
+    @PreAuthorize("hasRole('LOGISTICS_MANAGER')")
+    public Map<String, Integer> archiveFinished(@AuthenticationPrincipal UserPrincipal actor,
+                                                @RequestParam(defaultValue = "0") int olderThanDays) {
+        return Map.of("archived", service.archiveFinished(actor, olderThanDays));
+    }
+
     @PostMapping("/{id}/submit")
     @PreAuthorize("hasRole('CUSTOMER')")
     public RequestDetail submit(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id) {
