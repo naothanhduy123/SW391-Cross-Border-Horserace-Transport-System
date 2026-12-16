@@ -47,6 +47,7 @@ import com.example.racetransport.user.repository.AppUserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -62,6 +63,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class RequestService {
+
+    private static final Set<RequestStatus> CUSTOMER_ARCHIVABLE = EnumSet.of(
+            RequestStatus.DRAFT, RequestStatus.CANCELLED, RequestStatus.REJECTED);
 
     private final TransportationRequestRepository requests;
     private final RequestHorseRepository requestHorses;
@@ -165,6 +169,19 @@ public class RequestService {
         apply(request, req);
         replaceHorses(actor, request, req.horses());
         return toDetail(actor, request);
+    }
+
+    @Transactional
+    public void archive(UserPrincipal actor, Long id) {
+        if (!actor.isCustomer() && !actor.isManager()) {
+            throw new ForbiddenException("Chỉ khách hàng hoặc Logistics Manager được lưu trữ yêu cầu");
+        }
+        TransportationRequest request = access.loadVisible(actor, id);
+        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
+        Set<RequestStatus> allowed = actor.isManager() ? RequestWorkflow.TERMINAL : CUSTOMER_ARCHIVABLE;
+        Guard.state(allowed.contains(request.getStatus()), "Không thể lưu trữ yêu cầu ở trạng thái hiện tại");
+        request.setArchived(true);
+        request.setArchivedAt(LocalDateTime.now(clock));
     }
 
     @Transactional

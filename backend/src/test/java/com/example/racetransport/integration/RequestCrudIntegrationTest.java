@@ -4,8 +4,11 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -31,6 +34,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
@@ -168,18 +172,53 @@ class RequestCrudIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    void archivedRequestIsHiddenFromListsAndCannotBeEdited() throws Exception {
+    void archiveDraftKeepsHistoryButReleasesHorseAndBlocksFurtherChanges() throws Exception {
         String token = register(email());
         long horseId = createHorse(token);
         long id = createDraft(token, horseId);
-        var request = requests.findById(id).orElseThrow();
-        request.setArchived(true);
-        requests.save(request);
 
+        mvc.perform(delete("/api/horses/{id}", horseId).header("Authorization", bearer(token)))
+                .andExpect(status().isConflict());
+        archive(token, id).andExpect(status().isOk()).andExpect(jsonPath("$.archived").value(true));
+        assertNotNull(requests.findById(id).orElseThrow().getArchivedAt());
+        archive(token, id).andExpect(status().isConflict());
         mvc.perform(get(PATH).header("Authorization", bearer(token)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get(PATH + "/{id}", id).header("Authorization", bearer(token)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.allowedActions").isEmpty())
+                .andExpect(jsonPath("$.history[0].toStatus").value("DRAFT"))
+                .andExpect(jsonPath("$.horses[0].horseId").value(horseId));
         update(token, id, payload("PERMANENT", null, horse(horseId, "500")))
                 .andExpect(status().isConflict());
+        MockMultipartFile file = new MockMultipartFile("file", "record.pdf", "application/pdf", new byte[]{1});
+        mvc.perform(multipart("/api/documents/upload").file(file).header("Authorization", bearer(token))
+                        .param("documentType", "HORSE_PASSPORT").param("requestId", String.valueOf(id)))
+                .andExpect(status().isConflict());
+        mvc.perform(delete("/api/horses/{id}", horseId).header("Authorization", bearer(token)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ARCHIVED"));
+    }
+
+    @Test
+    void archiveChecksOwnershipRoleAndStatus() throws Exception {
+        String owner = register(email());
+        String managerEmail = email();
+        staff(managerEmail, Role.LOGISTICS_MANAGER);
+        String manager = login(managerEmail);
+        long id = createDraft(owner, createHorse(owner));
+        archive(register(email()), id).andExpect(status().isForbidden());
+        archive(manager, id).andExpect(status().isForbidden());
+
+        action(owner, id, "submit").andExpect(status().isOk());
+        archive(owner, id).andExpect(status().isConflict());
+        archive(manager, id).andExpect(status().isConflict());
+        action(owner, id, "cancel").andExpect(status().isOk());
+        archive(owner, id).andExpect(status().isOk());
+
+        long completed = createDraft(owner, createHorse(owner));
+        setStatus(completed, RequestStatus.COMPLETED);
+        archive(owner, completed).andExpect(status().isConflict());
+        archive(manager, completed).andExpect(status().isOk());
+        assertEquals(RequestStatus.COMPLETED, requests.findById(completed).orElseThrow().getStatus());
     }
 
     @Test
@@ -289,6 +328,10 @@ class RequestCrudIntegrationTest extends IntegrationTestSupport {
         action(owner, id, "cancel").andExpect(status().isConflict());
         assertTrue(quotes.findByRequestIdOrderByVersionNoDesc(id).isEmpty());
         assertEquals(RequestStatus.DRAFT, requests.findById(id).orElseThrow().getStatus());
+    }
+
+    private ResultActions archive(String token, long id) throws Exception {
+        return mvc.perform(delete(PATH + "/{id}", id).header("Authorization", bearer(token)));
     }
 
     private ResultActions action(String token, long id, String name) throws Exception {
