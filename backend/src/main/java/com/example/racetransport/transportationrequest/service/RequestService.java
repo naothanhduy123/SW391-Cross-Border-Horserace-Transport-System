@@ -47,6 +47,7 @@ import com.example.racetransport.user.repository.AppUserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -62,6 +63,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class RequestService {
+
+    private static final Set<RequestStatus> CUSTOMER_ARCHIVABLE = EnumSet.of(
+            RequestStatus.DRAFT, RequestStatus.CANCELLED, RequestStatus.REJECTED);
 
     private final TransportationRequestRepository requests;
     private final RequestHorseRepository requestHorses;
@@ -165,6 +169,41 @@ public class RequestService {
         apply(request, req);
         replaceHorses(actor, request, req.horses());
         return toDetail(actor, request);
+    }
+
+    @Transactional
+    public void archive(UserPrincipal actor, Long id) {
+        if (!actor.isCustomer() && !actor.isManager()) {
+            throw new ForbiddenException("Chỉ khách hàng hoặc Logistics Manager được lưu trữ yêu cầu");
+        }
+        TransportationRequest request = access.loadVisible(actor, id);
+        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
+        Set<RequestStatus> allowed = actor.isManager() ? RequestWorkflow.TERMINAL : CUSTOMER_ARCHIVABLE;
+        Guard.state(allowed.contains(request.getStatus()), "Không thể lưu trữ yêu cầu ở trạng thái hiện tại");
+        markArchived(request, LocalDateTime.now(clock));
+    }
+
+    @Transactional
+    public int archiveFinished(UserPrincipal actor, int olderThanDays) {
+        if (!actor.isManager()) {
+            throw new ForbiddenException("Chỉ Logistics Manager được lưu trữ hàng loạt yêu cầu");
+        }
+        Guard.input(olderThanDays >= 0, "Số ngày không được âm");
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime cutoff = now.minusDays(olderThanDays);
+        int count = 0;
+        for (TransportationRequest request : requests.findByStatusInAndArchivedFalse(RequestWorkflow.TERMINAL)) {
+            if (!request.getUpdatedAt().isAfter(cutoff)) {
+                markArchived(request, now);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void markArchived(TransportationRequest request, LocalDateTime now) {
+        request.setArchived(true);
+        request.setArchivedAt(now);
     }
 
     @Transactional
