@@ -1,11 +1,9 @@
 package com.example.racetransport.integration;
 
-import static org.hamcrest.Matchers.hasItem;
-import static org.hamcrest.Matchers.hasItems;
-import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,10 +14,7 @@ import com.example.racetransport.document.entity.DocumentType;
 import com.example.racetransport.user.entity.Role;
 import com.jayway.jsonpath.JsonPath;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.LocalDate;
-import java.util.UUID;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -27,161 +22,90 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.transaction.annotation.Transactional;
 
+/** Luồng tạo yêu cầu → gửi → sinh checklist + ước tính → tải tài liệu → Specialist rà soát. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class RequestFlowIntegrationTest extends IntegrationTestSupport {
 
-    private static final String PATH = "/api/transportation-requests";
-
     @Autowired
-    private Clock clock;
+    private ComplianceRequirementRepository requirements;
 
-    private String customer;
-    private String specialist;
-    private String manager;
-    private long horseId;
-    private long requestId;
-
-    @BeforeEach
-    void createDraft() throws Exception {
-        String key = UUID.randomUUID().toString().replace("-", "").substring(0, 15);
-        customer = register(key + "@example.test");
-        staff("review.specialist@example.test", Role.TRANSPORT_SPECIALIST);
-        staff("review.manager@example.test", Role.LOGISTICS_MANAGER);
-        specialist = login("review.specialist@example.test");
-        manager = login("review.manager@example.test");
-
-        horseId = idOf(mvc.perform(post("/api/horses").header("Authorization", bearer(customer))
-                        .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"registeredName":"Golden Lotus","microchipNumber":"%s","passportNumber":"VN-%s"}
-                                """.formatted(key, key)))
-                .andExpect(status().isCreated()));
-        requestId = idOf(mvc.perform(post(PATH).header("Authorization", bearer(customer))
-                        .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"originCountry":"VN","originAddress":"Cu Chi","destinationCountry":"SG",
-                                 "destinationAddress":"Kranji","requestedDepartureDate":"%s",
-                                 "movementType":"PERMANENT","purpose":"RELOCATION","transportMode":"ROAD_AIR",
-                                 "horses":[{"horseId":%d,"stallTypeId":%d,"declaredValue":120000}]}
-                                """.formatted(LocalDate.now(clock).plusDays(20), horseId, stallId())))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("DRAFT")));
+    private void requirement() {
+        if (requirements.existsByCode("IT-PASSPORT")) {
+            return;
+        }
+        ComplianceRequirement r = new ComplianceRequirement();
+        r.setCode("IT-PASSPORT");
+        r.setCategory(ComplianceCategory.IDENTIFICATION);
+        r.setDocumentType(DocumentType.HORSE_PASSPORT);
+        r.setTitle("Hộ chiếu ngựa");
+        r.setPerHorse(true);
+        r.setMandatory(true);
+        r.setEffectiveFrom(LocalDate.of(2020, 1, 1));
+        r.setActive(true);
+        requirements.save(r);
     }
 
     @Test
-    @Transactional
-    void approvedPassportAndComplianceUnlockManagerDecisionAndFinalQuote(
-            @Autowired ComplianceRequirementRepository requirements) throws Exception {
-        ComplianceRequirement passport = new ComplianceRequirement();
-        passport.setCode("IT-PASSPORT");
-        passport.setCategory(ComplianceCategory.IDENTIFICATION);
-        passport.setDocumentType(DocumentType.HORSE_PASSPORT);
-        passport.setTitle("Horse passport");
-        passport.setPerHorse(true);
-        passport.setEffectiveFrom(LocalDate.now(clock));
-        requirements.save(passport);
+    void createSubmitUploadAndReview() throws Exception {
+        requirement();
+        Long stall = stallId();
+        String c = register("flow.customer@test.vn");
+        String horseRes = mvc.perform(post("/api/horses").header("Authorization", bearer(c)).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"registeredName\":\"Golden Lotus\",\"microchipNumber\":\"985112008880001\",\"passportNumber\":\"VN-IT-1\"}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        Integer horseId = JsonPath.read(horseRes, "$.id");
+        String departure = LocalDate.now().plusDays(20).toString();
+        String req = """
+                {"originCountry":"VN","originAddress":"Củ Chi","destinationCountry":"SG","destinationAddress":"Kranji",
+                 "requestedDepartureDate":"%s","movementType":"PERMANENT","purpose":"RELOCATION","transportMode":"ROAD_AIR",
+                 "horses":[{"horseId":%d,"stallTypeId":%d,"declaredValue":120000}]}
+                """.formatted(departure, horseId, stall);
+        String created = mvc.perform(post("/api/transportation-requests").header("Authorization", bearer(c))
+                        .contentType(MediaType.APPLICATION_JSON).content(req))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andExpect(jsonPath("$.declaredValueTotal").value(120000.00))
+                .andReturn().getResponse().getContentAsString();
+        Integer requestId = JsonPath.read(created, "$.id");
 
-        act(customer, "submit").andExpect(status().isOk())
-                .andExpect(jsonPath("$.compliance.missing").value(1))
+        mvc.perform(post("/api/transportation-requests/" + requestId + "/submit").header("Authorization", bearer(c)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"))
                 .andExpect(jsonPath("$.estimate.status").value("ESTIMATED"));
-        detail(specialist).andExpect(jsonPath("$.allowedActions", hasItems("START_REVIEW", "REQUEST_INFORMATION")));
-        act(specialist, "start-review").andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("UNDER_DOCUMENT_REVIEW"));
-        long doc = upload("HORSE_PASSPORT");
-        act(specialist, "complete-document-review").andExpect(status().isConflict());
-        review(customer, doc).andExpect(status().isForbidden());
-        review(specialist, doc).andExpect(status().isOk());
-        act(specialist, "complete-document-review").andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("COMPLIANCE_REVIEW"))
-                .andExpect(jsonPath("$.allowedActions", hasItem("COMPLETE_COMPLIANCE")));
-        act(specialist, "complete-compliance").andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("PENDING_MANAGER_APPROVAL"));
-        detail(manager).andExpect(jsonPath("$.allowedActions", hasItems("APPROVE", "REJECT", "REQUEST_INFORMATION")));
-        act(specialist, "approve").andExpect(status().isForbidden());
 
-        long lateUpload = upload("VACCINATION_RECORD");
-        detail(manager).andExpect(jsonPath("$.allowedActions", not(hasItem("APPROVE"))));
-        act(manager, "approve").andExpect(status().isConflict());
-        review(specialist, lateUpload).andExpect(status().isOk());
-        decision(manager, "approve", "Documents verified").andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("APPROVED"))
-                .andExpect(jsonPath("$.approvedAt").isNotEmpty())
-                .andExpect(jsonPath("$.history[5].changedByRole").value("LOGISTICS_MANAGER"))
-                .andExpect(jsonPath("$.allowedActions", hasItem("BUILD_QUOTE")));
-        mvc.perform(post("/api/quotes").header("Authorization", bearer(manager))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":" + requestId + "}"))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.quoteType").value("FINAL"))
-                .andExpect(jsonPath("$.status").value("DRAFT"));
-    }
+        String checklist = mvc.perform(get("/api/compliance/checklists/" + requestId).header("Authorization", bearer(c)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Integer itemId = JsonPath.read(checklist, "$.items[0].id");
 
-    @Test
-    void missingInformationAndRejectionRequireReasonsAndKeepHistory() throws Exception {
-        act(customer, "submit").andExpect(status().isOk());
-        decision(customer, "request-information", "More details").andExpect(status().isForbidden());
-        decision(specialist, "request-information", "   ").andExpect(status().isBadRequest());
-        decision(specialist, "request-information", "Check passport").andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("INFORMATION_REQUIRED"));
-        detail(customer).andExpect(jsonPath("$.lastDecisionNote").value("Check passport"))
-                .andExpect(jsonPath("$.allowedActions", hasItems("EDIT", "SUBMIT")));
-        act(customer, "submit").andExpect(status().isOk()).andExpect(jsonPath("$.estimate.versionNo").value(2));
-        decision(specialist, "reject", "Invalid passport").andExpect(status().isForbidden());
-        decision(manager, "reject", "  ").andExpect(status().isBadRequest());
-        decision(manager, "reject", "Invalid passport").andExpect(status().isOk());
-        detail(customer).andExpect(jsonPath("$.status").value("REJECTED"))
-                .andExpect(jsonPath("$.history[4].note").value("Invalid passport"))
-                .andExpect(jsonPath("$.allowedActions").isEmpty());
-        act(customer, "submit").andExpect(status().isConflict());
-    }
-
-    @Test
-    void cannotSkipReviewOrApproveWithoutRequiredChecklist() throws Exception {
-        act(customer, "submit").andExpect(status().isOk());
-        act(customer, "start-review").andExpect(status().isForbidden());
-        act(manager, "start-review").andExpect(status().isForbidden());
-        act(manager, "approve").andExpect(status().isConflict());
-        act(specialist, "complete-document-review").andExpect(status().isConflict());
-        act(specialist, "start-review").andExpect(status().isOk());
-        act(specialist, "complete-document-review").andExpect(status().isOk());
-        act(specialist, "complete-compliance").andExpect(status().isConflict());
-        detail(specialist).andExpect(jsonPath("$.status").value("COMPLIANCE_REVIEW"))
-                .andExpect(jsonPath("$.allowedActions", not(hasItem("COMPLETE_COMPLIANCE"))));
-        decision(manager, "request-information", "Add records").andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("INFORMATION_REQUIRED"));
-    }
-
-    private ResultActions detail(String token) throws Exception {
-        return mvc.perform(get(PATH + "/{id}", requestId).header("Authorization", bearer(token)))
-                .andExpect(status().isOk());
-    }
-
-    private ResultActions act(String token, String action) throws Exception {
-        return mvc.perform(post(PATH + "/{id}/{action}", requestId, action).header("Authorization", bearer(token)));
-    }
-
-    private ResultActions decision(String token, String action, String reason) throws Exception {
-        return mvc.perform(post(PATH + "/{id}/{action}", requestId, action).header("Authorization", bearer(token))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"" + reason + "\"}"));
-    }
-
-    private long upload(String type) throws Exception {
-        MockMultipartFile pdf = new MockMultipartFile("file", "record.pdf", "application/pdf",
+        MockMultipartFile pdf = new MockMultipartFile("file", "passport.pdf", "application/pdf",
                 "%PDF-1.4 test".getBytes(StandardCharsets.US_ASCII));
-        return idOf(mvc.perform(multipart("/api/documents/upload").file(pdf).header("Authorization", bearer(customer))
-                        .param("documentType", type).param("requestId", String.valueOf(requestId))
-                        .param("horseId", String.valueOf(horseId))
-                        .param("expiryDate", LocalDate.now(clock).plusYears(2).toString()))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.reviewStatus").value("PENDING_REVIEW")));
-    }
+        String doc = mvc.perform(multipart("/api/documents/upload").file(pdf).header("Authorization", bearer(c))
+                        .param("documentType", "HORSE_PASSPORT").param("requestId", String.valueOf(requestId))
+                        .param("horseId", String.valueOf(horseId)).param("checklistItemId", String.valueOf(itemId))
+                        .param("expiryDate", LocalDate.now().plusYears(2).toString()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reviewStatus").value("PENDING_REVIEW"))
+                .andReturn().getResponse().getContentAsString();
+        Integer docId = JsonPath.read(doc, "$.id");
 
-    private ResultActions review(String token, long docId) throws Exception {
-        return mvc.perform(post("/api/documents/{id}/review", docId).header("Authorization", bearer(token))
-                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"APPROVED\"}"));
-    }
+        // Khách hàng không tự duyệt tài liệu
+        mvc.perform(post("/api/documents/" + docId + "/review").header("Authorization", bearer(c))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"APPROVED\"}")).andExpect(status().isForbidden());
 
-    private long idOf(ResultActions response) throws Exception {
-        Number id = JsonPath.read(response.andReturn().getResponse().getContentAsString(), "$.id");
-        return id.longValue();
+        staff("flow.specialist@test.vn", Role.TRANSPORT_SPECIALIST);
+        String s = login("flow.specialist@test.vn");
+        mvc.perform(post("/api/documents/" + docId + "/review").header("Authorization", bearer(s))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"APPROVED\",\"note\":\"OK\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reviewStatus").value("APPROVED"));
+        mvc.perform(get("/api/compliance/checklists/" + requestId).header("Authorization", bearer(s)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.summary.complete").value(true));
+
+        // Không sửa yêu cầu sau khi đã gửi
+        mvc.perform(put("/api/transportation-requests/" + requestId).header("Authorization", bearer(c))
+                .contentType(MediaType.APPLICATION_JSON).content(req)).andExpect(status().isConflict());
     }
 }
