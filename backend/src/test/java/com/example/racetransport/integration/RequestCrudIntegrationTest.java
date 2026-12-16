@@ -1,8 +1,9 @@
 package com.example.racetransport.integration;
 
-import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.not;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -10,6 +11,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.example.racetransport.compliance.entity.ComplianceCategory;
+import com.example.racetransport.compliance.entity.ComplianceRequirement;
+import com.example.racetransport.compliance.repository.ComplianceRequirementRepository;
+import com.example.racetransport.document.entity.DocumentType;
+import com.example.racetransport.quotation.entity.Quote;
+import com.example.racetransport.quotation.entity.QuoteStatus;
+import com.example.racetransport.quotation.entity.QuoteType;
+import com.example.racetransport.quotation.repository.QuoteRepository;
 import com.example.racetransport.transportationrequest.entity.RequestStatus;
 import com.example.racetransport.transportationrequest.repository.TransportationRequestRepository;
 import com.example.racetransport.user.entity.Role;
@@ -24,6 +33,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -38,6 +48,9 @@ class RequestCrudIntegrationTest extends IntegrationTestSupport {
     @Autowired
     private Clock clock;
 
+    @Autowired
+    private QuoteRepository quotes;
+
     @Test
     void createDraftGeneratesCodeAndRecordsHorsesAndHistory() throws Exception {
         String token = register(email());
@@ -50,8 +63,7 @@ class RequestCrudIntegrationTest extends IntegrationTestSupport {
                 .andExpect(jsonPath("$.declaredValueTotal").value(1500.25))
                 .andExpect(jsonPath("$.horses.length()").value(2))
                 .andExpect(jsonPath("$.history[0].toStatus").value("DRAFT"))
-                .andExpect(jsonPath("$.allowedActions", hasItems("EDIT", "UPLOAD_DOCUMENT")))
-                .andExpect(jsonPath("$.allowedActions", not(hasItem("SUBMIT"))))
+                .andExpect(jsonPath("$.allowedActions", hasItems("EDIT", "SUBMIT", "UPLOAD_DOCUMENT", "CANCEL")))
                 .andReturn().getResponse().getContentAsString();
         Number id = JsonPath.read(response, "$.id");
         String code = JsonPath.read(response, "$.requestNumber");
@@ -168,6 +180,119 @@ class RequestCrudIntegrationTest extends IntegrationTestSupport {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         update(token, id, payload("PERMANENT", null, horse(horseId, "500")))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    @Transactional
+    void submitAndResubmitRefreshEstimateWithoutDuplicatingChecklist(
+            @Autowired ComplianceRequirementRepository requirements) throws Exception {
+        ComplianceRequirement passport = new ComplianceRequirement();
+        passport.setCode("TEST-PASSPORT");
+        passport.setTitle("Horse passport");
+        passport.setCategory(ComplianceCategory.IDENTIFICATION);
+        passport.setDocumentType(DocumentType.HORSE_PASSPORT);
+        passport.setPerHorse(true);
+        passport.setEffectiveFrom(LocalDate.now(clock));
+        requirements.save(passport);
+        String specialistEmail = email();
+        staff(specialistEmail, Role.TRANSPORT_SPECIALIST);
+        String owner = register(email());
+        long id = createDraft(owner, createHorse(owner));
+
+        action(owner, id, "submit").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUBMITTED"))
+                .andExpect(jsonPath("$.submittedAt").isNotEmpty())
+                .andExpect(jsonPath("$.history[1].toStatus").value("SUBMITTED"))
+                .andExpect(jsonPath("$.compliance.missing").value(1))
+                .andExpect(jsonPath("$.estimate.versionNo").value(1))
+                .andExpect(jsonPath("$.allowedActions", not(hasItem("SUBMIT"))))
+                .andExpect(jsonPath("$.allowedActions", hasItem("CANCEL")));
+        mvc.perform(get("/api/notifications").header("Authorization", bearer(login(specialistEmail))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].referenceId").value(id))
+                .andExpect(jsonPath("$.content[0].type").value("ACTION_REQUIRED"));
+
+        setStatus(id, RequestStatus.INFORMATION_REQUIRED);
+        action(owner, id, "submit").andExpect(status().isOk())
+                .andExpect(jsonPath("$.compliance.total").value(1))
+                .andExpect(jsonPath("$.estimate.versionNo").value(2));
+        assertEquals(QuoteStatus.SUPERSEDED, quotes.findByRequestIdOrderByVersionNoDesc(id).get(1).getStatus());
+    }
+
+    @Test
+    void onlyOwnerSubmitsAndManagerCanCancelAfterSubmission() throws Exception {
+        String owner = register(email());
+        String stranger = register(email());
+        String managerEmail = email();
+        staff(managerEmail, Role.LOGISTICS_MANAGER);
+        String manager = login(managerEmail);
+        long id = createDraft(owner, createHorse(owner));
+
+        action(stranger, id, "submit").andExpect(status().isForbidden());
+        action(stranger, id, "cancel").andExpect(status().isForbidden());
+        action(manager, id, "submit").andExpect(status().isForbidden());
+        action(manager, id, "cancel").andExpect(status().isForbidden());
+        action(owner, id, "submit").andExpect(status().isOk());
+        action(owner, id, "submit").andExpect(status().isConflict());
+        assertEquals(1, quotes.findByRequestIdOrderByVersionNoDesc(id).size());
+        mvc.perform(post(PATH + "/{id}/cancel", id).header("Authorization", bearer(manager))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"note\":\"Route unavailable\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.history[2].changedByRole").value("LOGISTICS_MANAGER"))
+                .andExpect(jsonPath("$.history[2].note").value("Route unavailable"))
+                .andExpect(jsonPath("$.lastDecisionNote").value("Route unavailable"))
+                .andExpect(jsonPath("$.allowedActions").isEmpty());
+        action(owner, id, "cancel").andExpect(status().isConflict());
+        mvc.perform(get("/api/notifications").header("Authorization", bearer(owner)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].referenceId").value(id))
+                .andExpect(jsonPath("$.content[0].type").value("WARNING"));
+    }
+
+    @Test
+    void customerCancellationClosesSentQuoteButCannotFollowAcceptance() throws Exception {
+        String owner = register(email());
+        long id = createDraft(owner, createHorse(owner));
+        action(owner, id, "submit").andExpect(status().isOk());
+        setStatus(id, RequestStatus.QUOTE_SENT);
+        var request = requests.findById(id).orElseThrow();
+        Quote sent = new Quote();
+        sent.setRequest(request);
+        sent.setQuoteNumber("TEST-" + id);
+        sent.setVersionNo(2);
+        sent.setQuoteType(QuoteType.FINAL);
+        sent.setStatus(QuoteStatus.SENT);
+        sent.setCreatedBy(request.getCustomer());
+        quotes.save(sent);
+
+        action(owner, id, "cancel").andExpect(status().isOk())
+                .andExpect(jsonPath("$.history[2].toStatus").value("CANCELLED"))
+                .andExpect(jsonPath("$.lastDecisionNote").value("Hủy yêu cầu"));
+        assertEquals(QuoteStatus.SUPERSEDED, quotes.findById(sent.getId()).orElseThrow().getStatus());
+        long accepted = createDraft(owner, createHorse(owner));
+        setStatus(accepted, RequestStatus.QUOTE_ACCEPTED);
+        action(owner, accepted, "cancel").andExpect(status().isConflict());
+        assertEquals(RequestStatus.QUOTE_ACCEPTED, requests.findById(accepted).orElseThrow().getStatus());
+    }
+
+    @Test
+    void expiredDepartureAndArchivedDraftCannotBeSubmitted() throws Exception {
+        String owner = register(email());
+        long id = createDraft(owner, createHorse(owner));
+        var request = requests.findById(id).orElseThrow();
+        request.setRequestedDepartureDate(LocalDate.now(clock).minusDays(1));
+        request = requests.save(request);
+        action(owner, id, "submit").andExpect(status().isConflict());
+        request.setRequestedDepartureDate(LocalDate.now(clock).plusDays(1));
+        request.setArchived(true);
+        requests.save(request);
+        action(owner, id, "submit").andExpect(status().isConflict());
+        action(owner, id, "cancel").andExpect(status().isConflict());
+        assertTrue(quotes.findByRequestIdOrderByVersionNoDesc(id).isEmpty());
+        assertEquals(RequestStatus.DRAFT, requests.findById(id).orElseThrow().getStatus());
+    }
+
+    private ResultActions action(String token, long id, String name) throws Exception {
+        return mvc.perform(post(PATH + "/{id}/{action}", id, name).header("Authorization", bearer(token)));
     }
 
     private long createHorse(String token) throws Exception {

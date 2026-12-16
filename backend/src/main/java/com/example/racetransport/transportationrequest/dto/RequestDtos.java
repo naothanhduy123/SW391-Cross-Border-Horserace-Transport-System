@@ -25,6 +25,8 @@ public final class RequestDtos {
 
     private RequestDtos() { }
 
+    public record DecisionRequest(@Size(max = 1000) String note) { }
+
     public record RequestHorseInput(
             @NotNull Long horseId,
             @NotNull Long stallTypeId,

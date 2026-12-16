@@ -2,6 +2,7 @@ package com.example.racetransport.transportationrequest.controller;
 
 import com.example.racetransport.common.response.PageResponse;
 import com.example.racetransport.security.UserPrincipal;
+import com.example.racetransport.transportationrequest.dto.RequestDtos.DecisionRequest;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestDetail;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestSummary;
 import com.example.racetransport.transportationrequest.dto.RequestDtos.RequestUpsert;
@@ -61,5 +62,59 @@ public class TransportationRequestController {
     public RequestDetail update(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
                                 @Valid @RequestBody RequestUpsert req) {
         return service.update(actor, id, req);
+    }
+
+    @PostMapping("/{id}/submit")
+    @PreAuthorize("hasRole('CUSTOMER')")
+    public RequestDetail submit(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id) {
+        return service.submit(actor, id);
+    }
+
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasAnyRole('CUSTOMER','LOGISTICS_MANAGER')")
+    public RequestDetail cancel(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                @Valid @RequestBody(required = false) DecisionRequest body) {
+        return service.cancel(actor, id, body);
+    }
+
+    @PostMapping("/{id}/start-review")
+    @PreAuthorize("hasRole('TRANSPORT_SPECIALIST')")
+    public RequestDetail startReview(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id) {
+        return service.startDocumentReview(actor, id);
+    }
+
+    @PostMapping("/{id}/complete-document-review")
+    @PreAuthorize("hasRole('TRANSPORT_SPECIALIST')")
+    public RequestDetail completeDocumentReview(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                                @Valid @RequestBody(required = false) DecisionRequest body) {
+        return service.completeDocumentReview(actor, id, body);
+    }
+
+    @PostMapping("/{id}/complete-compliance")
+    @PreAuthorize("hasRole('TRANSPORT_SPECIALIST')")
+    public RequestDetail completeCompliance(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                            @Valid @RequestBody(required = false) DecisionRequest body) {
+        return service.completeCompliance(actor, id, body);
+    }
+
+    @PostMapping("/{id}/request-information")
+    @PreAuthorize("hasAnyRole('TRANSPORT_SPECIALIST','LOGISTICS_MANAGER')")
+    public RequestDetail requestInformation(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                            @Valid @RequestBody DecisionRequest body) {
+        return service.requestInformation(actor, id, body);
+    }
+
+    @PostMapping("/{id}/approve")
+    @PreAuthorize("hasRole('LOGISTICS_MANAGER')")
+    public RequestDetail approve(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                 @Valid @RequestBody(required = false) DecisionRequest body) {
+        return service.approve(actor, id, body);
+    }
+
+    @PostMapping("/{id}/reject")
+    @PreAuthorize("hasRole('LOGISTICS_MANAGER')")
+    public RequestDetail reject(@AuthenticationPrincipal UserPrincipal actor, @PathVariable Long id,
+                                @Valid @RequestBody DecisionRequest body) {
+        return service.reject(actor, id, body);
     }
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useCurrentUser } from '../app/AuthContext';
-import { notificationApi, reportApi } from '../api/endpoints';
+import { handoverApi, notificationApi, reportApi } from '../api/endpoints';
+import { useAsync } from '../hooks/useAsync';
 import { Avatar, Breadcrumb, HorseLogo, Icon, IconButton } from '../components';
 import { MENUS, PAGE_TITLES, notificationLink } from '../routes/menu';
 import { RoleLabels, type NotificationType } from '../types/enums';
@@ -173,6 +174,12 @@ export function AppLayout() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
+  const isCustomer = user.role === 'CUSTOMER';
+  const { data: pendingHandovers, reload: reloadHandovers } = useAsync(
+    async () => (await handoverApi.list(['PENDING_CONFIRMATION'])).length,
+    [user.id],
+    isCustomer,
+  );
 
   const loadCounts = useCallback(() => {
     reportApi
@@ -183,9 +190,13 @@ export function AppLayout() {
 
   useEffect(() => {
     loadCounts();
-    window.addEventListener(REFRESH_COUNTS_EVENT, loadCounts);
-    return () => window.removeEventListener(REFRESH_COUNTS_EVENT, loadCounts);
-  }, [loadCounts]);
+    const refresh = () => {
+      loadCounts();
+      if (isCustomer) reloadHandovers();
+    };
+    window.addEventListener(REFRESH_COUNTS_EVENT, refresh);
+    return () => window.removeEventListener(REFRESH_COUNTS_EVENT, refresh);
+  }, [loadCounts, isCustomer, reloadHandovers]);
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
@@ -217,7 +228,9 @@ export function AppLayout() {
               <div className="ir-nav-group-label">{g.label}</div>
               <ul>
                 {g.items.map((it) => {
-                  const c = it.countKey ? Number(counts[it.countKey] ?? 0) : 0;
+                  const c = it.countKey === 'pendingHandovers' && isCustomer && pendingHandovers !== undefined
+                    ? pendingHandovers
+                    : it.countKey ? Number(counts[it.countKey] ?? 0) : 0;
                   return (
                     <li key={it.to}>
                       <NavLink to={it.to} className={({ isActive }) => `ir-nav-item${isActive ? ' is-active' : ''}`}>
