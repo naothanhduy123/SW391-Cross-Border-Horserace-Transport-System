@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell as RCell, Legend, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { reportApi } from '../../api/endpoints';
 import { useAsync } from '../../hooks/useAsync';
 import { Alert, AsyncView, Card, DataTable, DemoTag, KpiCard, PageHeader, Tabs } from '../../components';
-import type { Point } from '../../types/api';
+import type { ClaimReport, IncidentReport, KpiReport, Point, RevenueReport, TransportReport } from '../../types/api';
 import { formatMoney, formatNumber } from '../../utils/format';
 
 const COLORS = ['#0F4D3A', '#0B0F0C', '#805B00', '#9A2E2E', '#174A7E', '#5B3C91', '#4C8F73', '#8A9A92'];
@@ -54,8 +54,23 @@ function Note({ children }: { children: ReactNode }) {
   return <Alert tone="info" title={<span className="app-row" style={{ gap: 8 }}>Lưu ý về dữ liệu <DemoTag /></span>}>{children}</Alert>;
 }
 
-function RevenueTab() {
-  const state = useAsync(() => reportApi.revenue(), []);
+type TabKey = 'revenue' | 'transport' | 'incident' | 'claim' | 'kpi';
+type ReportCache = Map<TabKey, RevenueReport | TransportReport | IncidentReport | ClaimReport | KpiReport>;
+
+function useCachedReport<T>(cache: ReportCache, key: TabKey, load: () => Promise<T>) {
+  const cached = cache.get(key) as T | undefined;
+  const state = useAsync(async () => {
+    const existing = cache.get(key) as T | undefined;
+    if (existing !== undefined) return existing;
+    const data = await load();
+    cache.set(key, data as ReportCache extends Map<TabKey, infer V> ? V : never);
+    return data;
+  }, [cache, key], true, cached);
+  return { ...state, reload: () => { cache.delete(key); state.reload(); } };
+}
+
+function RevenueTab({ cache }: { cache: ReportCache }) {
+  const state = useCachedReport(cache, 'revenue', () => reportApi.revenue());
   return (
     <AsyncView state={state}>
       {(r) => (
@@ -89,8 +104,8 @@ function RevenueTab() {
   );
 }
 
-function TransportTab() {
-  const state = useAsync(() => reportApi.transport(), []);
+function TransportTab({ cache }: { cache: ReportCache }) {
+  const state = useCachedReport(cache, 'transport', () => reportApi.transport());
   return (
     <AsyncView state={state}>
       {(r) => (
@@ -114,8 +129,8 @@ function TransportTab() {
   );
 }
 
-function IncidentTab() {
-  const state = useAsync(() => reportApi.incidents(), []);
+function IncidentTab({ cache }: { cache: ReportCache }) {
+  const state = useCachedReport(cache, 'incident', () => reportApi.incidents());
   return (
     <AsyncView state={state}>
       {(r) => (
@@ -138,8 +153,8 @@ function IncidentTab() {
   );
 }
 
-function ClaimTab() {
-  const state = useAsync(() => reportApi.claims(), []);
+function ClaimTab({ cache }: { cache: ReportCache }) {
+  const state = useCachedReport(cache, 'claim', () => reportApi.claims());
   return (
     <AsyncView state={state}>
       {(r) => (
@@ -160,8 +175,8 @@ function ClaimTab() {
   );
 }
 
-function KpiTab() {
-  const state = useAsync(() => reportApi.kpi(), []);
+function KpiTab({ cache }: { cache: ReportCache }) {
+  const state = useCachedReport(cache, 'kpi', () => reportApi.kpi());
   return (
     <AsyncView state={state}>
       {(r) => (
@@ -181,10 +196,9 @@ function KpiTab() {
   );
 }
 
-type TabKey = 'revenue' | 'transport' | 'incident' | 'claim' | 'kpi';
-
 export function ReportsPage() {
   const [tab, setTab] = useState<TabKey>('transport');
+  const cache = useRef<ReportCache>(new Map()).current;
   return (
     <>
       <PageHeader title="Báo cáo" subtitle="Thống kê vận hành, doanh thu, sự cố và bồi thường. Số liệu tính ở backend từ dữ liệu hiện có." />
@@ -195,11 +209,11 @@ export function ReportsPage() {
         { key: 'claim', label: 'Bồi thường' },
         { key: 'kpi', label: 'KPI' },
       ]} active={tab} onChange={setTab} />
-      {tab === 'transport' && <TransportTab />}
-      {tab === 'revenue' && <RevenueTab />}
-      {tab === 'incident' && <IncidentTab />}
-      {tab === 'claim' && <ClaimTab />}
-      {tab === 'kpi' && <KpiTab />}
+      {tab === 'transport' && <TransportTab cache={cache} />}
+      {tab === 'revenue' && <RevenueTab cache={cache} />}
+      {tab === 'incident' && <IncidentTab cache={cache} />}
+      {tab === 'claim' && <ClaimTab cache={cache} />}
+      {tab === 'kpi' && <KpiTab cache={cache} />}
     </>
   );
 }
