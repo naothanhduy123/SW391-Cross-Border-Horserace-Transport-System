@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { horseApi, referenceApi, requestApi } from '../../api/endpoints';
 import { useAction } from '../../hooks/useAction';
@@ -53,6 +53,7 @@ export function validateHorses(rows: HorseRow[]): Record<string, string | undefi
 function Wizard({ initial, editing, horses, stalls }: { initial: RequestPayload; editing?: RequestDetail; horses: Horse[]; stalls: StallType[] }) {
   const navigate = useNavigate();
   const { run, busy } = useAction();
+  const draftId = useRef(editing?.id);
   const [step, setStep] = useState(0);
   const [f, setF] = useState<RequestPayload>(initial);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
@@ -90,12 +91,18 @@ function Wizard({ initial, editing, horses, stalls }: { initial: RequestPayload;
       setStep(hasErrors(validateStep1(f)) ? 0 : 1);
       return;
     }
-    const saved = await run(() => (editing ? requestApi.update(editing.id, payload()) : requestApi.create(payload())), submit ? undefined : 'Đã lưu nháp yêu cầu');
-    if (submit) {
-      await run(() => requestApi.submit(saved.id), 'Đã gửi yêu cầu. Checklist hồ sơ và chi phí ước tính đã được tạo.');
+    try {
+      const id = draftId.current;
+      const saved = await run(() => (id === undefined ? requestApi.create(payload()) : requestApi.update(id, payload())), submit ? undefined : 'Đã lưu nháp yêu cầu');
+      draftId.current = saved.id;
+      if (submit) {
+        await run(() => requestApi.submit(saved.id), 'Đã gửi yêu cầu. Checklist hồ sơ và chi phí ước tính đã được tạo.');
+      }
+      refreshCounts();
+      navigate(`/requests/${saved.id}`);
+    } catch {
+      // useAction đã hiển thị lỗi, giữ form để người dùng thử lại.
     }
-    refreshCounts();
-    navigate(`/requests/${saved.id}`);
   };
 
   const steps: StepItem[] = STEPS.map((label, i) => ({ label, state: i < step ? 'done' : i === step ? 'current' : 'upcoming' }));
