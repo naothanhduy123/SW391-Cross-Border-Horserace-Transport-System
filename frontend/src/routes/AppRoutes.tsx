@@ -12,7 +12,6 @@ import { RegisterPage } from '../features/auth/RegisterPage';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage';
 import { ProfilePage } from '../features/auth/ProfilePage';
-import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { NotificationsPage } from '../features/notifications/NotificationsPage';
 import { HorseCreatePage, HorseEditPage } from '../features/horses/HorseForm';
 import { HorseListPage } from '../features/horses/HorseListPage';
@@ -48,6 +47,7 @@ import { ClaimDetailPage } from '../features/claims/ClaimDetailPage';
 
 // Các route này kéo theo thư viện/chart/map nặng; chỉ tải khi người dùng thực sự mở trang.
 const QrPayPage = lazy(async () => ({ default: (await import('../features/payments/QrPayPage')).QrPayPage }));
+const DashboardPage = lazy(async () => ({ default: (await import('../features/dashboard/DashboardPage')).DashboardPage }));
 const TripDetailPage = lazy(async () => ({ default: (await import('../features/trips/TripDetailPage')).TripDetailPage }));
 const ReportsPage = lazy(async () => ({ default: (await import('../features/reports/ReportsPage')).ReportsPage }));
 
