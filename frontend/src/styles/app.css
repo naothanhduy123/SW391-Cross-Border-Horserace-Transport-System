@@ -55,6 +55,11 @@ a { color: var(--primary); }
   .ir-pagehead { flex-direction: column; align-items: stretch; }
   .ir-pagehead-actions { flex-wrap: wrap; }
   .ir-table-toolbar .ir-search { width: 100% !important; }
+  .ir-table-toolbar > * { max-width: 100%; }
+  .ir-modal-head { padding: 18px 16px 0; gap: 10px; }
+  .ir-modal-body { padding: 14px 16px 4px; }
+  .ir-modal-foot { padding: 16px; flex-wrap: wrap; }
+  .ir-modal-foot .ir-btn { flex: 1 1 auto; }
 }
 
 /* --------------------------------------------------------------- layout helpers */
