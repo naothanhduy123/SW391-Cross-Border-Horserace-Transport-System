@@ -43,6 +43,16 @@ class AccessControlIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    void managerCanReadOperationalReports() throws Exception {
+        staff("manager.reports@test.vn", Role.LOGISTICS_MANAGER);
+        String manager = login("manager.reports@test.vn");
+        for (String path : new String[]{"/api/reports/transport", "/api/reports/revenue", "/api/reports/incidents",
+                "/api/reports/claims", "/api/reports/kpi"}) {
+            mvc.perform(get(path).header("Authorization", bearer(manager))).andExpect(status().isOk());
+        }
+    }
+
+    @Test
     void specialistCannotApproveRequestsOrCreateVehicles() throws Exception {
         staff("spec.ac@test.vn", Role.TRANSPORT_SPECIALIST);
         String s = login("spec.ac@test.vn");
