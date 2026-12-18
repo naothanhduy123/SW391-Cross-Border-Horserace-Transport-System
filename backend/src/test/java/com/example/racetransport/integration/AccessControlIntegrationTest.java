@@ -2,6 +2,7 @@ package com.example.racetransport.integration;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.racetransport.user.entity.Role;
@@ -40,6 +41,13 @@ class AccessControlIntegrationTest extends IntegrationTestSupport {
         mvc.perform(get("/api/vehicles").header("Authorization", bearer(c))).andExpect(status().isForbidden());
         mvc.perform(get("/api/employees").header("Authorization", bearer(c))).andExpect(status().isForbidden());
         mvc.perform(get("/api/reports/kpi").header("Authorization", bearer(c))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void customerDashboardMatchesAuthenticatedRole() throws Exception {
+        String customer = register("dashboard.customer@test.vn");
+        mvc.perform(get("/api/dashboard").header("Authorization", bearer(customer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("CUSTOMER"));
     }
 
     @Test
