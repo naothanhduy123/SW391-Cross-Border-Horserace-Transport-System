@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { useAuth, useCurrentUser } from '../app/AuthContext';
 import { handoverApi, notificationApi, reportApi } from '../api/endpoints';
 import { useAsync } from '../hooks/useAsync';
+import { useAction } from '../hooks/useAction';
 import { Avatar, Breadcrumb, HorseLogo, Icon, IconButton } from '../components';
 import { MENUS, PAGE_TITLES, notificationLink } from '../routes/menu';
 import { RoleLabels, type NotificationType } from '../types/enums';
@@ -41,27 +42,13 @@ function useOutsideClose(open: boolean, close: () => void) {
   return ref;
 }
 
-function NotificationBell() {
+function NotificationBell({ count }: { count: number }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
-  const [count, setCount] = useState(0);
+  const { run, busy } = useAction();
   const [items, setItems] = useState<NotificationItem[] | null>(null);
   const close = useCallback(() => setOpen(false), []);
   const ref = useOutsideClose(open, close);
-
-  const loadCount = useCallback(() => {
-    notificationApi.unreadCount().then((r) => setCount(r.count)).catch(() => undefined);
-  }, []);
-
-  useEffect(() => {
-    loadCount();
-    const t = window.setInterval(loadCount, 60_000);
-    window.addEventListener(REFRESH_COUNTS_EVENT, loadCount);
-    return () => {
-      window.clearInterval(t);
-      window.removeEventListener(REFRESH_COUNTS_EVENT, loadCount);
-    };
-  }, [loadCount]);
 
   useEffect(() => {
     if (open) notificationApi.list({ size: 6 }).then((p) => setItems(p.content)).catch(() => setItems([]));
@@ -69,8 +56,12 @@ function NotificationBell() {
 
   const openItem = async (n: NotificationItem) => {
     if (!n.read) {
-      await notificationApi.markRead(n.id).catch(() => undefined);
-      loadCount();
+      try {
+        await run(() => notificationApi.markRead(n.id));
+        refreshCounts();
+      } catch {
+        return;
+      }
     }
     setOpen(false);
     const link = notificationLink(n.referenceType, n.referenceId);
@@ -78,9 +69,13 @@ function NotificationBell() {
   };
 
   const readAll = async () => {
-    await notificationApi.readAll().catch(() => undefined);
-    setItems((xs) => xs?.map((x) => ({ ...x, read: true })) ?? null);
-    setCount(0);
+    try {
+      await run(() => notificationApi.readAll());
+      setItems((xs) => xs?.map((x) => ({ ...x, read: true })) ?? null);
+      refreshCounts();
+    } catch {
+      // useAction đã hiển thị lỗi.
+    }
   };
 
   return (
@@ -91,7 +86,7 @@ function NotificationBell() {
           <div className="ir-menu ir-notes-panel">
             <div className="ir-notes-head">
               <span className="ir-notes-title">Thông báo</span>
-              <button type="button" className="ir-btn ir-btn-ghost ir-btn-sm" onClick={readAll} disabled={!count}>
+              <button type="button" className="ir-btn ir-btn-ghost ir-btn-sm" onClick={readAll} disabled={!count || busy}>
                 Đánh dấu đã đọc tất cả
               </button>
             </div>
@@ -174,6 +169,7 @@ export function AppLayout() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
+  const { data: unread, reload: reloadUnread } = useAsync(() => notificationApi.unreadCount(), [user.id]);
   const isCustomer = user.role === 'CUSTOMER';
   const { data: pendingHandovers, reload: reloadHandovers } = useAsync(
     async () => (await handoverApi.list(['PENDING_CONFIRMATION'])).length,
@@ -192,11 +188,17 @@ export function AppLayout() {
     loadCounts();
     const refresh = () => {
       loadCounts();
+      reloadUnread();
       if (isCustomer) reloadHandovers();
     };
     window.addEventListener(REFRESH_COUNTS_EVENT, refresh);
     return () => window.removeEventListener(REFRESH_COUNTS_EVENT, refresh);
-  }, [loadCounts, isCustomer, reloadHandovers]);
+  }, [loadCounts, isCustomer, reloadHandovers, reloadUnread]);
+
+  useEffect(() => {
+    const timer = window.setInterval(reloadUnread, 60_000);
+    return () => window.clearInterval(timer);
+  }, [reloadUnread]);
 
   useEffect(() => setMobileOpen(false), [location.pathname]);
 
@@ -228,7 +230,8 @@ export function AppLayout() {
               <div className="ir-nav-group-label">{g.label}</div>
               <ul>
                 {g.items.map((it) => {
-                  const c = it.countKey === 'pendingHandovers' && isCustomer && pendingHandovers !== undefined
+                  const c = it.to === '/notifications' ? unread?.count ?? 0
+                    : it.countKey === 'pendingHandovers' && isCustomer && pendingHandovers !== undefined
                     ? pendingHandovers
                     : it.countKey ? Number(counts[it.countKey] ?? 0) : 0;
                   return (
@@ -262,7 +265,7 @@ export function AppLayout() {
             <Breadcrumb items={crumbs} />
           </div>
           <div className="ir-topbar-right">
-            <NotificationBell />
+            <NotificationBell count={unread?.count ?? 0} />
             <span className="ir-topbar-sep" />
             <UserMenu />
           </div>

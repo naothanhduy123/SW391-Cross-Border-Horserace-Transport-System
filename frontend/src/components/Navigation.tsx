@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from './Icon';
 import { formatDateTime } from '../utils/format';
@@ -12,16 +12,35 @@ export interface TabItem<K extends string = string> {
 }
 
 export function Tabs<K extends string>({ tabs, active, onChange, variant = 'line' }: { tabs: TabItem<K>[]; active: K; onChange: (k: K) => void; variant?: 'line' | 'pill' }) {
+  const tabRefs = useRef(new Map<K, HTMLButtonElement>());
+  const moveFocus = (key: K, direction: -1 | 1 | 'start' | 'end') => {
+    const current = tabs.findIndex((tab) => tab.key === key);
+    if (current < 0) return;
+    const next = direction === 'start' ? 0 : direction === 'end' ? tabs.length - 1 : (current + direction + tabs.length) % tabs.length;
+    const nextKey = tabs[next]?.key;
+    if (!nextKey) return;
+    onChange(nextKey);
+    tabRefs.current.get(nextKey)?.focus();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, key: K) => {
+    if (event.key === 'ArrowRight') { event.preventDefault(); moveFocus(key, 1); }
+    if (event.key === 'ArrowLeft') { event.preventDefault(); moveFocus(key, -1); }
+    if (event.key === 'Home') { event.preventDefault(); moveFocus(key, 'start'); }
+    if (event.key === 'End') { event.preventDefault(); moveFocus(key, 'end'); }
+  };
   return (
-    <div className={`ir-tabs ir-tabs-${variant}`} role="tablist" style={{ overflowX: 'auto' }}>
+    <div className={`ir-tabs ir-tabs-${variant}`} role="tablist" aria-orientation="horizontal">
       {tabs.map((t) => (
         <button
           key={t.key}
+          ref={(node) => { if (node) tabRefs.current.set(t.key, node); else tabRefs.current.delete(t.key); }}
           type="button"
           role="tab"
           aria-selected={t.key === active}
+          tabIndex={t.key === active ? 0 : -1}
           className={`ir-tab${t.key === active ? ' is-active' : ''}`}
-          onClick={() => onChange(t.key)}
+          onClick={() => { if (t.key !== active) onChange(t.key); }}
+          onKeyDown={(event) => onKeyDown(event, t.key)}
           style={{ position: 'relative' }}
         >
           {t.icon && <Icon name={t.icon} />}
