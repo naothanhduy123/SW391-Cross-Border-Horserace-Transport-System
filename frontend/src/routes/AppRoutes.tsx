@@ -1,17 +1,18 @@
-import { lazy, Suspense, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from '../layouts/AppLayout';
 import { AuthLayout } from '../layouts/AuthLayout';
-import { LoadingState } from '../components';
 import type { Role } from '../types/enums';
 import { ROUTE_ACCESS } from './access';
 import { GuestRoute, ProtectedRoute, RoleGuard } from './guards';
 import { ForbiddenPage, NotFoundPage } from '../features/common/ErrorPages';
+import { LandingPage } from '../features/landing/LandingPage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { RegisterPage } from '../features/auth/RegisterPage';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage';
 import { ProfilePage } from '../features/auth/ProfilePage';
+import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { NotificationsPage } from '../features/notifications/NotificationsPage';
 import { HorseCreatePage, HorseEditPage } from '../features/horses/HorseForm';
 import { HorseListPage } from '../features/horses/HorseListPage';
@@ -30,6 +31,7 @@ import { PricingPage } from '../features/quotations/PricingPage';
 import { InvoiceListPage } from '../features/payments/InvoiceListPage';
 import { InvoiceDetailPage } from '../features/payments/InvoiceDetailPage';
 import { PaymentsPage } from '../features/payments/PaymentsPage';
+import { QrPayPage } from '../features/payments/QrPayPage';
 import { FleetPage } from '../features/fleet/FleetPage';
 import { StaffPage } from '../features/fleet/StaffPage';
 import { RouteListPage } from '../features/routes/RouteListPage';
@@ -37,6 +39,7 @@ import { RouteCreatePage, RouteEditPage } from '../features/routes/RouteFormPage
 import { RouteDetailPage } from '../features/routes/RouteDetailPage';
 import { PlanningPage } from '../features/trips/PlanningPage';
 import { TripListPage } from '../features/trips/TripListPage';
+import { TripDetailPage } from '../features/trips/TripDetailPage';
 import { IncidentListPage } from '../features/incidents/IncidentListPage';
 import { IncidentDetailPage } from '../features/incidents/IncidentDetailPage';
 import { HandoverListPage } from '../features/handovers/HandoverListPage';
@@ -44,12 +47,7 @@ import { HandoverDetailPage } from '../features/handovers/HandoverDetailPage';
 import { ClaimListPage } from '../features/claims/ClaimListPage';
 import { ClaimCreatePage } from '../features/claims/ClaimCreatePage';
 import { ClaimDetailPage } from '../features/claims/ClaimDetailPage';
-
-// Các route này kéo theo thư viện/chart/map nặng; chỉ tải khi người dùng thực sự mở trang.
-const QrPayPage = lazy(async () => ({ default: (await import('../features/payments/QrPayPage')).QrPayPage }));
-const DashboardPage = lazy(async () => ({ default: (await import('../features/dashboard/DashboardPage')).DashboardPage }));
-const TripDetailPage = lazy(async () => ({ default: (await import('../features/trips/TripDetailPage')).TripDetailPage }));
-const ReportsPage = lazy(async () => ({ default: (await import('../features/reports/ReportsPage')).ReportsPage }));
+import { ReportsPage } from '../features/reports/ReportsPage';
 
 /**
  * Bảng quyền truy cập trang theo role (ẩn trang vượt quyền). Backend vẫn kiểm tra lại mọi API;
@@ -107,24 +105,24 @@ export const ROUTE_ROLES: { path: string; roles?: Role[]; element: ReactElement 
 
 export function AppRoutes() {
   return (
-    <Suspense fallback={<LoadingState text="Đang tải trang…" />}>
-      <Routes>
-        <Route element={<GuestRoute><AuthLayout /></GuestRoute>}>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-          <Route path="/reset-password" element={<ResetPasswordPage />} />
-          <Route path="/pay" element={<QrPayPage />} />
-        </Route>
-        <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
-          <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          {ROUTE_ROLES.map((r) => (
-            <Route key={r.path} path={r.path} element={r.roles ? <RoleGuard roles={r.roles}>{r.element}</RoleGuard> : r.element} />
-          ))}
-          <Route path="/403" element={<ForbiddenPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
-    </Suspense>
+    <Routes>
+      <Route path="/" element={<GuestRoute><LandingPage /></GuestRoute>} />
+      <Route path="/home" element={<LandingPage />} />
+      <Route element={<GuestRoute><AuthLayout /></GuestRoute>}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/pay" element={<QrPayPage />} />
+      </Route>
+      <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        {ROUTE_ROLES.map((r) => (
+          <Route key={r.path} path={r.path} element={r.roles ? <RoleGuard roles={r.roles}>{r.element}</RoleGuard> : r.element} />
+        ))}
+        <Route path="/403" element={<ForbiddenPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   );
 }

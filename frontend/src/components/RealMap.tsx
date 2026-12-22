@@ -93,11 +93,11 @@ export function RealMap({ stops, alternative, currentStopId, doneStopIds = [], v
         .addTo(g);
     });
     const alt = (alternative ?? []).filter(hasLL).map((s) => [s.latitude as number, s.longitude as number] as LL);
-    if (alt.length > 1) L.polyline(alt, { color: '#0B0F0C', weight: 4, dashArray: '8 8', opacity: 0.9 }).bindTooltip('Tuyến thay thế').addTo(g);
+    if (alt.length > 1) L.polyline(alt, { color: '#14201A', weight: 4, dashArray: '8 8', opacity: 0.9 }).bindTooltip('Tuyến thay thế').addTo(g);
     m.fitBounds(L.latLngBounds([...pts, ...alt]), { padding: [40, 40] });
 
     const drawLine = (line: LL[], dashed: boolean) => {
-      L.polyline(line, { color: '#0F4D3A', weight: 5, opacity: 0.85, dashArray: dashed ? '10 8' : undefined }).addTo(g);
+      L.polyline(line, { color: '#208549', weight: 5, opacity: 0.85, dashArray: dashed ? '10 8' : undefined }).addTo(g);
       if (doneUntil > 0) {
         // phần đã đi: tô màu nổi bật theo tỷ lệ số điểm dừng đã qua
         const part = dashed ? pts.slice(0, doneUntil + 1) : line.slice(0, Math.max(2, Math.round((line.length * doneUntil) / (located.length - 1))));

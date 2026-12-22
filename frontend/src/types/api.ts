@@ -53,13 +53,18 @@ export interface Employee {
 // ---------------------------------------------------------------- horse
 export interface Horse {
   id: ID; ownerId: ID; ownerName: string; registeredName: string; breed?: string; dateOfBirth?: string;
-  ageYears?: number; sex?: HorseSex; color?: string; heightCm?: number; microchipNumber: string;
+  ageYears?: number; sex?: HorseSex; color?: string; heightCm?: number; weightKg?: number; microchipNumber: string;
   passportNumber: string; passportCountry?: string; specialRequirements?: string; notes?: string;
   status: HorseStatus; createdAt?: string; updatedAt?: string;
 }
 export interface HorsePayload {
-  registeredName: string; breed?: string; dateOfBirth?: string; sex?: HorseSex; color?: string; heightCm?: number;
+  registeredName: string; breed?: string; dateOfBirth?: string; sex?: HorseSex; color?: string; heightCm?: number; weightKg?: number;
   microchipNumber: string; passportNumber: string; passportCountry?: string; specialRequirements?: string; notes?: string;
+}
+export interface StallRecommendation {
+  stallTypeId: ID; code: string; name: string; widthCm: number; surcharge: Money; currency: string;
+  bodyWidthCm: number; requiredWidthCm: number; weightKg: number; weightEstimated: boolean; withFoal: boolean;
+  reasons: string[]; warnings: string[];
 }
 export interface StallType {
   id: ID; code: string; name: string; widthCm: number; description?: string; surcharge: Money; currency: string;
@@ -163,6 +168,10 @@ export interface QuoteItemInput {
 export interface PricingRate {
   id: ID; code: string; category: CostCategory; description: string; unit: PricingUnit; unitPrice: number;
   currency: string; transportMode?: TransportMode; destinationCountry?: string; active: boolean;
+}
+export interface PricingRatePayload {
+  code: string; category: CostCategory; description: string; unit: PricingUnit; unitPrice: number; currency: string;
+  transportMode?: TransportMode | null; destinationCountry?: string | null; active?: boolean;
 }
 export interface PaymentItem {
   id: ID; paymentReference: string; invoiceId: ID; invoiceNumber: string; requestNumber: string; customerName: string;

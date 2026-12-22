@@ -4,9 +4,9 @@ import type {
   ArrivalCheck, Attachment, AuthResponse, Checklist, ChecklistItem, ClaimDetail, ClaimSummary, CreateTripPayload,
   CustomerProfile, Dashboard, DocumentItem, Employee, Handover, Horse, HorseHealthHistory, HorsePayload,
   IncidentDetail, IncidentReport, IncidentSummary, Invoice, KpiReport, NotificationItem, Observation, OpenItem, Page,
-  PaymentItem, PreCheck, PricingRate, Quote, QuoteItemInput, RegisterPayload, RequestDetail, RequestPayload,
+  PaymentItem, PreCheck, PricingRate, PricingRatePayload, Quote, QuoteItemInput, RegisterPayload, RequestDetail, RequestPayload,
   RequestSummary, Requirement, RequirementPayload, RevenueReport, RouteDetail, RoutePayload, RouteStopPayload,
-  RouteSummary, StallType, TimelineItem, Tracking, TrackingEventItem, TransportReport, TripDetail, TripSummary,
+  RouteSummary, StallRecommendation, StallType, TimelineItem, Tracking, TrackingEventItem, TransportReport, TripDetail, TripSummary,
   UserSummary, Vehicle, VehiclePayload, VetConsultation, ClaimReport,
 } from '../types/api';
 import type {
@@ -23,6 +23,7 @@ const d = <T,>(p: Promise<{ data: T }>) => p.then((r) => r.data);
 export const authApi = {
   login: (email: string, password: string) => d<AuthResponse>(http.post('/auth/login', { email, password })),
   register: (payload: RegisterPayload) => d<AuthResponse>(http.post('/auth/register', payload)),
+  googleLogin: (credential: string) => d<AuthResponse>(http.post('/auth/google', { credential })),
   me: () => d<UserSummary>(http.get('/auth/me')),
   forgotPassword: (email: string) => d<{ message: string; devResetToken?: string }>(http.post('/auth/forgot-password', { email })),
   resetPassword: (token: string, newPassword: string) => d<{ message: string }>(http.post('/auth/reset-password', { token, newPassword })),
@@ -48,6 +49,9 @@ export const employeeApi = {
 export const referenceApi = {
   countries: () => d<Record<string, string>>(http.get('/reference/countries')),
   stallTypes: () => d<StallType[]>(http.get('/reference/stall-types')),
+  pricingRates: () => d<PricingRate[]>(http.get('/reference/pricing-rates')),
+  stallRecommendation: (p: { heightCm: number; weightKg?: number; withFoal?: boolean }) =>
+    d<StallRecommendation>(http.get(`/reference/stall-recommendation${qs(p)}`)),
 };
 
 // ---------------------------------------------------------------- horses
@@ -132,6 +136,9 @@ export const quoteApi = {
   accept: (id: number, note?: string) => d<Quote>(http.post(`/quotes/${id}/accept`, { note })),
   reject: (id: number, note: string) => d<Quote>(http.post(`/quotes/${id}/reject`, { note })),
   pricingRates: () => d<PricingRate[]>(http.get('/pricing-rates')),
+  createPricingRate: (p: PricingRatePayload) => d<PricingRate>(http.post('/pricing-rates', p)),
+  updatePricingRate: (id: number, p: PricingRatePayload) => d<PricingRate>(http.put(`/pricing-rates/${id}`, p)),
+  setPricingRateActive: (id: number, active: boolean) => d<PricingRate>(http.patch(`/pricing-rates/${id}/status`, { active })),
 };
 export const paymentApi = {
   invoices: (p: { status?: InvoiceStatus[]; page?: number; size?: number } = {}) => d<Page<Invoice>>(http.get(`/invoices${qs(p)}`)),
