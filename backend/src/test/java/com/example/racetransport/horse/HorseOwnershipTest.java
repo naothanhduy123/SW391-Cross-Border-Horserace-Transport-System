@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.example.racetransport.common.exception.BadRequestException;
 import com.example.racetransport.common.exception.ConflictException;
 import com.example.racetransport.common.exception.ForbiddenException;
 import com.example.racetransport.common.exception.InvalidStateException;
@@ -70,6 +71,12 @@ class HorseOwnershipTest {
         when(horses.existsByMicrochipNumberIgnoreCase("985112004517330")).thenReturn(true);
         HorseRequest req = new HorseRequest("New", null, null, null, null, null, "985112004517330", "VN-NEW", null, null, null);
         assertThrows(ConflictException.class, () -> service.create(TestData.principal(a), req));
+    }
+
+    @Test
+    void implausibleWeightIsRejectedOnCreate() {
+        HorseRequest req = new HorseRequest("Odd", null, null, null, null, 200, "985112004517330", "VN-ODD", null, null, null, 300);
+        assertThrows(BadRequestException.class, () -> service.create(TestData.principal(a), req));
     }
 
     @Test

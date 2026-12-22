@@ -20,4 +20,8 @@ public interface PricingRateRepository extends JpaRepository<PricingRate, Long> 
     List<PricingRate> findApplicable(@Param("mode") TransportMode mode, @Param("destination") String destination);
 
     List<PricingRate> findAllByOrderByCategoryAscCodeAsc();
+
+    boolean existsByCodeIgnoreCase(String code);
+
+    boolean existsByCodeIgnoreCaseAndIdNot(String code, Long id);
 }

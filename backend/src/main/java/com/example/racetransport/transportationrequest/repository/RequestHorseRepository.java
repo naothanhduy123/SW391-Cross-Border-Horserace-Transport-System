@@ -24,7 +24,7 @@ public interface RequestHorseRepository extends JpaRepository<RequestHorse, Long
 
     @Query("""
             select case when count(rh) > 0 then true else false end from RequestHorse rh
-            where rh.horse.id = :horseId and rh.request.archived = false
+            where rh.horse.id = :horseId
               and rh.request.status not in (
                 com.example.racetransport.transportationrequest.entity.RequestStatus.COMPLETED,
                 com.example.racetransport.transportationrequest.entity.RequestStatus.CANCELLED,

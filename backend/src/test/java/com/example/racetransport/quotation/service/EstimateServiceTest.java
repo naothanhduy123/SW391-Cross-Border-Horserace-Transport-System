@@ -6,27 +6,21 @@ import static org.mockito.Mockito.when;
 
 import com.example.racetransport.quotation.entity.*;
 import com.example.racetransport.quotation.repository.PricingRateRepository;
+import com.example.racetransport.route.entity.Route;
+import com.example.racetransport.route.entity.RouteStatus;
+import com.example.racetransport.route.repository.RouteRepository;
 import com.example.racetransport.transportationrequest.entity.TransportMode;
 import com.example.racetransport.transportationrequest.entity.TransportationRequest;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 class EstimateServiceTest {
-    private final JdbcClient db = JdbcClient.create(new DriverManagerDataSource(
-            "jdbc:h2:mem:estimates;MODE=MSSQLServer;DB_CLOSE_DELAY=-1"));
-    private final DistanceEstimator distance = new DistanceEstimator(db);
+    private final RouteRepository routes = mock(RouteRepository.class);
+    private final DistanceEstimator distance = new DistanceEstimator(routes);
     private final PricingRateRepository rates = mock(PricingRateRepository.class);
     private final EstimateService service = new EstimateService(null, null, rates, null, distance, null);
-
-    EstimateServiceTest() {
-        db.sql("""
-                create table if not exists route (id int, origin_country varchar, destination_country varchar,
-                transport_mode varchar, status varchar, estimated_distance_km decimal(10,1))
-                """).update();
-    }
 
     @Test
     void domesticRoadUsesDemoDistanceWithoutCustoms() {
@@ -40,10 +34,10 @@ class EstimateServiceTest {
 
     @Test
     void activeRouteTakesPriorityOverDemoAndInactiveRoutes() {
-        db.sql("""
-                insert into route values (1,'VN','KH','ROAD','INACTIVE',100),
-                (2,'VN','KH','AIR','ACTIVE',200),(3,'VN','KH','ROAD','ACTIVE',501)
-                """).update();
+        Route activeRoadRoute = new Route();
+        activeRoadRoute.setEstimatedDistanceKm(BigDecimal.valueOf(501));
+        when(routes.findFirstByOriginCountryAndDestinationCountryAndTransportModeAndStatusOrderByIdAsc(
+                "VN", "KH", TransportMode.ROAD, RouteStatus.ACTIVE)).thenReturn(Optional.of(activeRoadRoute));
         assertThat(total("KH")).isEqualByComparingTo("1032");
     }
 

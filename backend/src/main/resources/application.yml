@@ -59,6 +59,8 @@ app:
     issuer: irtms
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  google:
+    client-id: ${GOOGLE_CLIENT_ID:}
   storage:
     upload-dir: ${UPLOAD_DIR:uploads}
     max-file-size-bytes: 10485760

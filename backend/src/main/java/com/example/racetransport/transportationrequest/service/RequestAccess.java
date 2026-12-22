@@ -3,12 +3,17 @@ package com.example.racetransport.transportationrequest.service;
 import com.example.racetransport.common.exception.ForbiddenException;
 import com.example.racetransport.common.exception.NotFoundException;
 import com.example.racetransport.security.UserPrincipal;
-import com.example.racetransport.transportationrequest.entity.RequestStatus;
 import com.example.racetransport.transportationrequest.entity.TransportationRequest;
 import com.example.racetransport.transportationrequest.repository.TransportationRequestRepository;
 import com.example.racetransport.trip.repository.TripStaffAssignmentRepository;
 import org.springframework.stereotype.Component;
 
+/**
+ * Kiểm tra quyền truy cập một Transportation Request (dùng chung cho nhiều module).
+ * - CUSTOMER: chỉ yêu cầu của chính mình.
+ * - DRIVER_ESCORT: chỉ yêu cầu có chuyến mình được phân công.
+ * - Manager / Specialist / Coordinator: mọi yêu cầu.
+ */
 @Component
 public class RequestAccess {
 
@@ -25,34 +30,32 @@ public class RequestAccess {
     }
 
     public TransportationRequest loadVisible(UserPrincipal actor, Long id) {
-        TransportationRequest request = load(id);
-        if (!canView(actor, request)) {
+        TransportationRequest r = load(id);
+        if (!canView(actor, r)) {
             throw new ForbiddenException("Bạn không có quyền truy cập yêu cầu này");
         }
-        return request;
+        return r;
     }
 
+    /** Chỉ chủ sở hữu (khách hàng) của yêu cầu. */
     public TransportationRequest loadOwned(UserPrincipal actor, Long id) {
-        TransportationRequest request = load(id);
-        if (!isOwner(actor, request)) {
+        TransportationRequest r = load(id);
+        if (!isOwner(actor, r)) {
             throw new ForbiddenException("Chỉ khách hàng sở hữu yêu cầu mới được thực hiện thao tác này");
         }
-        return request;
+        return r;
     }
 
-    public boolean isOwner(UserPrincipal actor, TransportationRequest request) {
-        return actor.isCustomer() && request.getCustomer().getId().equals(actor.getId());
+    public boolean isOwner(UserPrincipal actor, TransportationRequest r) {
+        return actor.isCustomer() && r.getCustomer().getId().equals(actor.getId());
     }
 
-    public boolean canView(UserPrincipal actor, TransportationRequest request) {
+    public boolean canView(UserPrincipal actor, TransportationRequest r) {
         if (actor.isCustomer()) {
-            return isOwner(actor, request);
-        }
-        if (request.getStatus() == RequestStatus.DRAFT) {
-            return false;
+            return r.getCustomer().getId().equals(actor.getId());
         }
         if (actor.isDriverEscort()) {
-            return assignments.existsByTripRequestIdAndStaffId(request.getId(), actor.getId());
+            return assignments.existsByTripRequestIdAndStaffId(r.getId(), actor.getId());
         }
         return true;
     }

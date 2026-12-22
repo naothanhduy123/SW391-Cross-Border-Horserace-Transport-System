@@ -11,6 +11,7 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 public final class HorseDtos {
 
@@ -28,13 +29,31 @@ public final class HorseDtos {
             @NotBlank @Size(max = 50) String passportNumber,
             @Size(min = 2, max = 2) String passportCountry,
             @Size(max = 1000) String specialRequirements,
-            @Size(max = 1000) String notes) { }
+            @Size(max = 1000) String notes,
+            @Min(value = 150, message = "Cân nặng từ 150 đến 1200 kg") @Max(value = 1200, message = "Cân nặng từ 150 đến 1200 kg")
+            Integer weightKg) {
+
+        /** Giữ tương thích với nơi gọi cũ chưa có cân nặng. */
+        public HorseRequest(String registeredName, String breed, LocalDate dateOfBirth, HorseSex sex, String color,
+                            Integer heightCm, String microchipNumber, String passportNumber, String passportCountry,
+                            String specialRequirements, String notes) {
+            this(registeredName, breed, dateOfBirth, sex, color, heightCm, microchipNumber, passportNumber,
+                    passportCountry, specialRequirements, notes, null);
+        }
+    }
 
     public record HorseResponse(Long id, Long ownerId, String ownerName, String registeredName, String breed,
                                 LocalDate dateOfBirth, Integer ageYears, HorseSex sex, String color,
                                 Integer heightCm, String microchipNumber, String passportNumber,
                                 String passportCountry, String specialRequirements, String notes,
-                                HorseStatus status, LocalDateTime createdAt, LocalDateTime updatedAt) { }
+                                HorseStatus status, LocalDateTime createdAt, LocalDateTime updatedAt,
+                                Integer weightKg) { }
+
+    /** Gợi ý chuồng theo chiều cao/cân nặng: chuồng khuyến nghị + giải thích + cảnh báo. */
+    public record StallRecommendationResponse(Long stallTypeId, String code, String name, Integer widthCm,
+                                              BigDecimal surcharge, String currency, int bodyWidthCm,
+                                              int requiredWidthCm, int weightKg, boolean weightEstimated,
+                                              boolean withFoal, List<String> reasons, List<String> warnings) { }
 
     public record StallTypeResponse(Long id, String code, String name, Integer widthCm, String description,
                                     BigDecimal surcharge, String currency) { }
