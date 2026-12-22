@@ -41,7 +41,7 @@ describe('validation chung', () => {
 });
 
 describe('validateHorse', () => {
-  const ok = { registeredName: 'Thunder', microchipNumber: '985112345678901', passportNumber: 'PP-001', heightCm: 160 } as HorsePayload;
+  const ok = { registeredName: 'Thunder', microchipNumber: '985112345678901', passportNumber: 'PP-001', heightCm: 160, weightKg: 500 } as HorsePayload;
   it('hợp lệ', () => {
     expect(hasErrors(validateHorse(ok))).toBe(false);
   });
@@ -56,5 +56,17 @@ describe('validateHorse', () => {
     expect(e.microchipNumber).toMatch(/9–20/);
     expect(e.heightCm).toMatch(/100 đến 220/);
     expect(e.dateOfBirth).toMatch(/tương lai/);
+  });
+  it('bắt buộc chiều cao và cân nặng, kiểm tra khoảng giá trị', () => {
+    const e = validateHorse({ ...ok, heightCm: undefined, weightKg: undefined });
+    expect(e.heightCm).toMatch(/nhập chiều cao/);
+    expect(e.weightKg).toMatch(/nhập cân nặng/);
+    expect(validateHorse({ ...ok, weightKg: 100 }).weightKg).toMatch(/150 đến 1200/);
+    expect(validateHorse({ ...ok, weightKg: 1300 }).weightKg).toMatch(/150 đến 1200/);
+  });
+  it('phát hiện cặp chiều cao – cân nặng không hợp lý', () => {
+    expect(validateHorse({ ...ok, heightCm: 200, weightKg: 300 }).weightKg).toMatch(/quá thấp/);
+    expect(validateHorse({ ...ok, heightCm: 110, weightKg: 900 }).weightKg).toMatch(/quá cao/);
+    expect(hasErrors(validateHorse({ ...ok, heightCm: 180, weightKg: 750 }))).toBe(false);
   });
 });

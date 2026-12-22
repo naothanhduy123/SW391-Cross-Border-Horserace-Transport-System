@@ -49,6 +49,7 @@ function StopModal({ routeId, stop, onClose, onSaved }: { routeId: number; stop?
     </Modal>
   );
 }
+
 function Detail({ r, reload }: { r: RouteDetail; reload: () => void }) {
   const user = useCurrentUser();
   const canEdit = user.role === 'FLEET_ROUTE_COORDINATOR';
@@ -120,4 +121,3 @@ export function RouteDetailPage() {
   const state = useAsync(() => routeApi.get(id), [id]);
   return <AsyncView state={state}>{(r) => <Detail r={r} reload={state.reload} />}</AsyncView>;
 }
-

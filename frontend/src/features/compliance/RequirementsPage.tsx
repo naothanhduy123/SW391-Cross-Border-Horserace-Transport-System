@@ -38,7 +38,7 @@ function RequirementModal({ initial, id, onClose, onSaved }: { initial: Requirem
   const e = { ...fieldErrors, ...errors };
   return (
     <Modal open onClose={onClose} onSubmit={submit} busy={busy} size="lg" icon="bi-journal-text" title={id ? 'Sửa quy định' : 'Thêm quy định'}
-      description="Quy định dùng để sinh checklist theo tuyến. Dữ liệu demo – cần đối chiếu quy định chính thức."
+      description="Quy định dùng để sinh danh sách tài liệu theo tuyến."
       footer={<><Button variant="outline" onClick={onClose}>Hủy</Button><Button type="submit" loading={busy}>Lưu</Button></>}>
       <div className="ir-stack">
         <div className="app-grid app-grid-2">

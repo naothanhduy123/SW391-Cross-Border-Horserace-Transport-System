@@ -129,14 +129,14 @@ export function CheckpointModal({ open, trip, onClose, onDone }: P) {
   const needsStop = type === 'CHECKPOINT_ARRIVED' || type === 'CHECKPOINT_DEPARTED';
   const submit = async () => {
     const e = {
-      stop: needsStop && !trip.stops.some((stop) => stop.id === stopId) ? 'Chọn điểm dừng của chuyến' : undefined,
+      stop: needsStop && !stopId ? 'Chọn điểm dừng' : undefined,
       delay: type === 'DELAY' && (delay === undefined || delay <= 0) ? 'Nhập số phút trễ (> 0)' : delay !== undefined && delay < 0 ? 'Số phút không âm' : undefined,
       loc: !needsStop && type !== 'NOTE' && !loc.trim() ? 'Nhập vị trí' : undefined,
     };
     setErr(e);
     if (hasErrors(e)) return;
     try {
-      await run(() => tripApi.checkpoint(trip.id, { eventType: type, routeStopId: needsStop ? stopId : undefined, location: loc.trim() || undefined, latitude: gps?.lat, longitude: gps?.lng, delayMinutes: delay, note: note.trim() || undefined }), 'Đã ghi nhận sự kiện hành trình');
+      await run(() => tripApi.checkpoint(trip.id, { eventType: type, routeStopId: stopId, location: loc.trim() || undefined, latitude: gps?.lat, longitude: gps?.lng, delayMinutes: delay, note: note.trim() || undefined }), 'Đã ghi nhận sự kiện hành trình');
       onClose(); onDone();
     } catch { /* toast */ }
   };
@@ -167,11 +167,11 @@ export function StatusModal({ open, trip, onClose, onDone }: P) {
   const { run, busy } = useAction();
   useEffect(() => { if (open) { setStatus(''); setNote(''); setLoc(trip.currentLocation ?? ''); setDelay(undefined); setErr({}); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async () => {
-    const e = { status: status && trip.nextStatuses.includes(status) ? undefined : 'Chọn trạng thái kế tiếp hợp lệ', delay: status === 'DELAYED' && (delay === undefined || delay <= 0) ? 'Nhập số phút trễ (> 0)' : undefined };
+    const e = { status: status ? undefined : 'Chọn trạng thái mới', delay: status === 'DELAYED' && (delay === undefined || delay <= 0) ? 'Nhập số phút trễ (> 0)' : undefined };
     setErr(e);
     if (hasErrors(e)) return;
     try {
-      await run(() => tripApi.updateStatus(trip.id, { status: status as TripStatus, note: note.trim() || undefined, location: loc.trim() || undefined, delayMinutes: status === 'DELAYED' ? delay : undefined }), 'Đã cập nhật trạng thái chuyến');
+      await run(() => tripApi.updateStatus(trip.id, { status: status as TripStatus, note: note.trim() || undefined, location: loc.trim() || undefined, delayMinutes: delay }), 'Đã cập nhật trạng thái chuyến');
       onClose(); onDone();
     } catch { /* toast */ }
   };

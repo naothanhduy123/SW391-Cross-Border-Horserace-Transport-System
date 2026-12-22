@@ -41,6 +41,7 @@ function PendingQuotes({ highlight }: { highlight?: number }) {
     </Card>
   );
 }
+
 export function QuoteListPage() {
   const user = useCurrentUser();
   const navigate = useNavigate();
@@ -73,4 +74,3 @@ export function QuoteListPage() {
     </>
   );
 }
-

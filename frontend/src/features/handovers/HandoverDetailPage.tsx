@@ -18,14 +18,6 @@ export function HandoverDetailPage() {
   const { run } = useAction();
   const close = () => setDlg(null);
   const done = () => { state.reload(); refreshCounts(); };
-  const respond = async (handoverId: number, accepted: boolean, comment?: string) => {
-    const updated = await run(
-      () => handoverApi.confirm(handoverId, accepted, comment),
-      accepted ? 'Đã xác nhận bàn giao' : 'Đã gửi phản hồi',
-    );
-    state.setData(updated);
-    refreshCounts();
-  };
   const trip = useAsync(() => tripApi.get(state.data!.tripId), [state.data?.tripId], !!state.data && dlg === 'edit');
 
   return (
@@ -72,10 +64,10 @@ export function HandoverDetailPage() {
             <AttachmentUploadModal open={dlg === 'file'} refType="HANDOVER" refId={h.id} title="Thêm bằng chứng bàn giao" onClose={close} onDone={done} />
             <ConfirmDialog open={dlg === 'confirm'} onClose={close} title="Xác nhận đã nhận ngựa?" tone="success" confirmLabel="Xác nhận" allowNote reasonLabel="Ghi chú (không bắt buộc)"
               message={`Bạn xác nhận đã nhận ${h.horseName} theo biên bản ${h.handoverNumber}.`}
-              onConfirm={(n) => respond(h.id, true, n || undefined)} />
+              onConfirm={async (n) => { await run(() => handoverApi.confirm(h.id, true, n || undefined), 'Đã xác nhận bàn giao'); done(); }} />
             <ConfirmDialog open={dlg === 'dispute'} onClose={close} title="Phản hồi vấn đề khi nhận ngựa" tone="error" requireReason reasonLabel="Mô tả vấn đề" confirmLabel="Gửi phản hồi"
               message="Quản lý và điều phối sẽ nhận thông báo. Bạn vẫn có thể tạo hồ sơ bồi thường nếu cần."
-              onConfirm={(n) => respond(h.id, false, n)} />
+              onConfirm={async (n) => { await run(() => handoverApi.confirm(h.id, false, n), 'Đã gửi phản hồi'); done(); }} />
           </>
         );
       }}
