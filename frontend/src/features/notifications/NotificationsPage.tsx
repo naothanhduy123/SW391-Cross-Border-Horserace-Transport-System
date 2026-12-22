@@ -25,30 +25,13 @@ export function NotificationsPage() {
   const state = useAsync(() => notificationApi.list({ unreadOnly: tab === 'unread', page, size: 15 }), [tab, page]);
   const { run, busy } = useAction();
 
-  const updateList = async (action: () => Promise<unknown>, message: string) => {
-    try {
-      await run(action, message);
-      refreshCounts();
-      if (page === 0) state.reload();
-      else setPage(0);
-    } catch {
-      // useAction đã hiển thị lỗi.
-    }
-  };
-
   const open = async (n: NotificationItem) => {
-    if (busy) return;
     if (!n.read) {
-      try {
-        await run(() => notificationApi.markRead(n.id));
-        refreshCounts();
-      } catch {
-        return;
-      }
+      await notificationApi.markRead(n.id).catch(() => undefined);
+      refreshCounts();
     }
     const link = notificationLink(n.referenceType, n.referenceId);
     if (link) navigate(link);
-    else if (tab === 'unread' && page > 0) setPage(0);
     else state.reload();
   };
 
@@ -59,10 +42,10 @@ export function NotificationsPage() {
         subtitle="Cập nhật về yêu cầu, tài liệu, báo giá, chuyến đi, sự cố và bồi thường."
         actions={
           <>
-          <Button variant="outline" icon="bi-trash" loading={busy} onClick={() => updateList(() => notificationApi.removeRead(), 'Đã xóa các thông báo đã đọc')}>
+          <Button variant="outline" icon="bi-trash" loading={busy} onClick={async () => { await run(() => notificationApi.removeRead(), 'Đã xóa các thông báo đã đọc'); refreshCounts(); state.reload(); }}>
             Xóa thông báo đã đọc
           </Button>
-          <Button variant="outline" icon="bi-check2-all" loading={busy} onClick={() => updateList(() => notificationApi.readAll(), 'Đã đánh dấu tất cả là đã đọc')}>
+          <Button variant="outline" icon="bi-check2-all" loading={busy} onClick={async () => { await run(() => notificationApi.readAll(), 'Đã đánh dấu tất cả là đã đọc'); refreshCounts(); state.reload(); }}>
             Đánh dấu đã đọc tất cả
           </Button>
           </>
@@ -91,7 +74,7 @@ export function NotificationsPage() {
                         </div>
                       </div>
                       {!n.read && <span className="ir-note-dot" aria-label="Chưa đọc" />}
-                      <Button size="sm" variant="ghost" icon="bi-x-lg" aria-label="Xóa thông báo" title="Xóa thông báo" disabled={busy} onClick={(e) => { e.stopPropagation(); void updateList(() => notificationApi.remove(n.id), 'Đã xóa thông báo'); }} />
+                      <Button size="sm" variant="ghost" icon="bi-x-lg" aria-label="Xóa thông báo" title="Xóa thông báo" onClick={async (e) => { e.stopPropagation(); await run(() => notificationApi.remove(n.id), 'Đã xóa thông báo'); refreshCounts(); state.reload(); }} />
                     </li>
                   );
                 })}

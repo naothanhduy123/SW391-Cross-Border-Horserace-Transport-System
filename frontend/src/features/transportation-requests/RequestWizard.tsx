@@ -12,6 +12,7 @@ import {
   MovementTypeLabels, MovementTypeValues, TransportModeLabels, TransportModeValues, TransportPurposeLabels,
   TransportPurposeValues, type MovementType, type TransportMode, type TransportPurpose,
 } from '../../types/enums';
+import { StallRecommendationBox } from '../horses/StallRecommendationBox';
 import type { Horse, RequestDetail, RequestHorseInput, RequestPayload, StallType } from '../../types/api';
 import { COUNTRY_OPTIONS, countryName, formatDate, formatMoney, isoDatePlus } from '../../utils/format';
 import { hasErrors } from '../common/validation';
@@ -173,6 +174,8 @@ function Wizard({ initial, editing, horses, stalls }: { initial: RequestPayload;
                         ))}
                       </div>
                       {errors[`stall-${i}`] && <span className="ir-field-error">{errors[`stall-${i}`]}</span>}
+                      <StallRecommendationBox compact heightCm={h?.heightCm} weightKg={h?.weightKg} selectedStallId={r.stallTypeId}
+                        selectedWidthCm={stallById.get(r.stallTypeId)?.widthCm} onPick={(id) => setRow(i, { stallTypeId: id })} />
                       <div className="app-grid app-grid-2">
                         <NumberField
                           label="Giá trị khai báo (Declared Value)"

@@ -5,7 +5,6 @@ import com.example.racetransport.user.entity.CustomerType;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
@@ -24,7 +23,6 @@ public final class AuthDtos {
             @Size(max = 150) String companyName,
             CustomerType customerType,
             @Size(min = 2, max = 2) String country,
-            @NotNull(message = "Bạn cần đồng ý điều khoản sử dụng")
             @AssertTrue(message = "Bạn cần đồng ý điều khoản sử dụng") Boolean acceptTerms) { }
 
     public record LoginRequest(

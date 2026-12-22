@@ -1,0 +1,13 @@
+.bank-qr { display: grid; gap: 12px; justify-items: center; text-align: center; }
+.bank-qr-box { position: relative; padding: 10px; background: #fff; border: 1px solid var(--border); border-radius: 12px; }
+.bank-qr-box.is-off img { opacity: .15; }
+.bank-qr-empty { width: 240px; height: 240px; display: grid; place-items: center; color: var(--text-muted); }
+.bank-qr-expired { position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; background: rgba(255,255,255,.85); border-radius: 12px; }
+.bank-qr-btn { border: 1px solid var(--primary); background: var(--primary); color: var(--on-primary); border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+.bank-qr-btn.is-link { background: none; color: var(--primary); border: 0; padding: 0; text-decoration: underline; }
+.bank-qr-info { display: grid; gap: 6px; width: 100%; max-width: 360px; margin: 0; text-align: left; }
+.bank-qr-info > div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed var(--border); padding-bottom: 4px; }
+.bank-qr-info dt { color: var(--text-muted); font-weight: 400; }
+.bank-qr-info dd { margin: 0; text-align: right; }
+.bank-qr-note { font-size: 13px; color: var(--text-secondary); max-width: 380px; margin: 0; }
+.bank-qr-warn { font-size: 13px; background: var(--warning-soft); color: var(--warning); border-radius: 8px; padding: 8px 12px; max-width: 380px; margin: 0; text-align: left; }

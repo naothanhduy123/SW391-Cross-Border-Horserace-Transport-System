@@ -1,5 +1,8 @@
 package com.example.racetransport.transportationrequest.service;
 
+import java.time.LocalDateTime;
+import static com.example.racetransport.transportationrequest.entity.RequestStatus.*;
+
 import com.example.racetransport.common.exception.ForbiddenException;
 import com.example.racetransport.common.exception.NotFoundException;
 import com.example.racetransport.common.response.PageResponse;
@@ -15,10 +18,12 @@ import com.example.racetransport.horse.entity.HorseStatus;
 import com.example.racetransport.horse.entity.StallType;
 import com.example.racetransport.horse.repository.HorseRepository;
 import com.example.racetransport.horse.repository.StallTypeRepository;
+import com.example.racetransport.horse.service.StallRecommender;
 import com.example.racetransport.notification.entity.NotificationType;
 import com.example.racetransport.notification.service.NotificationService;
 import com.example.racetransport.payment.entity.InvoiceStatus;
 import com.example.racetransport.payment.repository.InvoiceRepository;
+import com.example.racetransport.quotation.entity.Quote;
 import com.example.racetransport.quotation.entity.QuoteType;
 import com.example.racetransport.quotation.repository.QuoteRepository;
 import com.example.racetransport.quotation.service.EstimateService;
@@ -47,7 +52,6 @@ import com.example.racetransport.user.repository.AppUserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -61,11 +65,12 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Transportation Request: tạo/sửa/gửi bởi khách hàng, rà soát bởi Specialist,
+ * phê duyệt/từ chối/yêu cầu bổ sung bởi Logistics Manager.
+ */
 @Service
 public class RequestService {
-
-    private static final Set<RequestStatus> CUSTOMER_ARCHIVABLE = EnumSet.of(
-            RequestStatus.DRAFT, RequestStatus.CANCELLED, RequestStatus.REJECTED);
 
     private final TransportationRequestRepository requests;
     private final RequestHorseRepository requestHorses;
@@ -73,43 +78,46 @@ public class RequestService {
     private final HorseRepository horses;
     private final StallTypeRepository stallTypes;
     private final AppUserRepository users;
+    private final DocumentRepository documents;
     private final QuoteRepository quotes;
     private final InvoiceRepository invoices;
     private final TransportationTripRepository trips;
     private final RequestAccess access;
     private final RequestWorkflow workflow;
-    private final ComplianceService compliance;
-    private final DocumentRepository documents;
-    private final EstimateService estimates;
+    private final ComplianceService complianceService;
+    private final EstimateService estimateService;
     private final NotificationService notifications;
     private final CodeGenerator codes;
     private final Clock clock;
 
     public RequestService(TransportationRequestRepository requests, RequestHorseRepository requestHorses,
                           RequestStatusHistoryRepository histories, HorseRepository horses,
-                          StallTypeRepository stallTypes, AppUserRepository users, QuoteRepository quotes,
+                          StallTypeRepository stallTypes, AppUserRepository users, DocumentRepository documents,
+                          QuoteRepository quotes,
                           InvoiceRepository invoices, TransportationTripRepository trips, RequestAccess access,
-                          RequestWorkflow workflow, ComplianceService compliance, DocumentRepository documents,
-                          EstimateService estimates, NotificationService notifications, CodeGenerator codes, Clock clock) {
+                          RequestWorkflow workflow, ComplianceService complianceService,
+                          EstimateService estimateService, NotificationService notifications,
+                          CodeGenerator codes, Clock clock) {
         this.requests = requests;
         this.requestHorses = requestHorses;
         this.histories = histories;
         this.horses = horses;
         this.stallTypes = stallTypes;
         this.users = users;
+        this.documents = documents;
         this.quotes = quotes;
         this.invoices = invoices;
         this.trips = trips;
         this.access = access;
         this.workflow = workflow;
-        this.compliance = compliance;
-        this.documents = documents;
-        this.estimates = estimates;
+        this.complianceService = complianceService;
+        this.estimateService = estimateService;
         this.notifications = notifications;
         this.codes = codes;
         this.clock = clock;
     }
 
+    // ================================================================== queries
     @Transactional(readOnly = true)
     public PageResponse<RequestSummary> list(UserPrincipal actor, Collection<RequestStatus> statuses, String q,
                                              int page, int size) {
@@ -117,30 +125,33 @@ public class RequestService {
             throw new ForbiddenException("Tài xế / áp tải xem thông tin qua chuyến được giao");
         }
         Long customerId = actor.isCustomer() ? actor.getId() : null;
-        EnumSet<RequestStatus> filter = statuses == null || statuses.isEmpty()
-                ? EnumSet.allOf(RequestStatus.class) : EnumSet.copyOf(statuses);
-        if (!actor.isCustomer()) {
-            filter.remove(RequestStatus.DRAFT);
-        }
-        PageRequest pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100),
-                Sort.by(Sort.Direction.DESC, "createdAt", "id"));
-        if (filter.isEmpty()) {
-            return new PageResponse<>(List.of(), pageable.getPageNumber(), pageable.getPageSize(), 0, 0);
+        Collection<RequestStatus> filter = statuses == null || statuses.isEmpty()
+                ? EnumSet.allOf(RequestStatus.class) : statuses;
+        if (!actor.isCustomer() && (statuses == null || statuses.isEmpty())) {
+            // Nhân viên không thấy bản nháp của khách hàng
+            filter = EnumSet.complementOf(EnumSet.of(DRAFT));
         }
         String query = q == null || q.isBlank() ? null : q.trim();
-        var result = requests.search(customerId, filter, query, pageable);
-        List<Long> ids = result.getContent().stream().map(TransportationRequest::getId).toList();
+        var pageResult = requests.search(customerId, filter, query,
+                PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 100),
+                        Sort.by(Sort.Direction.DESC, "createdAt")));
+        List<Long> ids = pageResult.getContent().stream().map(TransportationRequest::getId).toList();
         Map<Long, List<RequestHorse>> horsesByRequest = ids.isEmpty() ? Map.of()
                 : requestHorses.findByRequestIdIn(ids).stream()
-                .collect(Collectors.groupingBy(link -> link.getRequest().getId()));
-        return PageResponse.of(result, request -> toSummary(request, horsesByRequest.getOrDefault(request.getId(), List.of())));
+                .collect(Collectors.groupingBy(rh -> rh.getRequest().getId()));
+        return PageResponse.of(pageResult, r -> toSummary(r, horsesByRequest.getOrDefault(r.getId(), List.of())));
     }
 
     @Transactional(readOnly = true)
     public RequestDetail get(UserPrincipal actor, Long id) {
-        return toDetail(actor, access.loadVisible(actor, id));
+        TransportationRequest r = access.loadVisible(actor, id);
+        if (r.getStatus() == DRAFT && !actor.isCustomer()) {
+            throw new ForbiddenException("Yêu cầu còn ở dạng nháp, chưa được gửi");
+        }
+        return toDetail(actor, r);
     }
 
+    // ================================================================== customer actions
     @Transactional
     public RequestDetail create(UserPrincipal actor, RequestUpsert req) {
         if (!actor.isCustomer()) {
@@ -148,223 +159,155 @@ public class RequestService {
         }
         validate(req);
         AppUser customer = users.getReferenceById(actor.getId());
-        TransportationRequest request = new TransportationRequest();
-        request.setCustomer(customer);
-        request.setRequestNumber(codes.next(CodeGenerator.REQUEST));
-        request.setStatus(RequestStatus.DRAFT);
-        apply(request, req);
-        requests.save(request);
-        replaceHorses(actor, request, req.horses());
-        workflow.recordCreation(request, customer);
-        return toDetail(actor, request);
+        TransportationRequest r = new TransportationRequest();
+        r.setCustomer(customer);
+        r.setRequestNumber(codes.next(CodeGenerator.REQUEST));
+        r.setStatus(DRAFT);
+        apply(r, req);
+        requests.save(r);
+        replaceHorses(actor, r, req.horses());
+        workflow.recordCreation(r, customer);
+        return toDetail(actor, r);
     }
 
     @Transactional
     public RequestDetail update(UserPrincipal actor, Long id, RequestUpsert req) {
-        TransportationRequest request = access.loadOwned(actor, id);
-        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
-        Guard.state(RequestWorkflow.EDITABLE.contains(request.getStatus()),
+        TransportationRequest r = access.loadOwned(actor, id);
+        Guard.state(RequestWorkflow.EDITABLE.contains(r.getStatus()),
                 "Chỉ sửa được yêu cầu ở trạng thái Bản nháp hoặc Cần bổ sung thông tin");
         validate(req);
-        apply(request, req);
-        replaceHorses(actor, request, req.horses());
-        return toDetail(actor, request);
+        apply(r, req);
+        replaceHorses(actor, r, req.horses());
+        return toDetail(actor, r);
     }
 
-    @Transactional
-    public void archive(UserPrincipal actor, Long id) {
-        if (!actor.isCustomer() && !actor.isManager()) {
-            throw new ForbiddenException("Chỉ khách hàng hoặc Logistics Manager được lưu trữ yêu cầu");
-        }
-        TransportationRequest request = access.loadVisible(actor, id);
-        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
-        Set<RequestStatus> allowed = actor.isManager() ? RequestWorkflow.TERMINAL : CUSTOMER_ARCHIVABLE;
-        Guard.state(allowed.contains(request.getStatus()), "Không thể lưu trữ yêu cầu ở trạng thái hiện tại");
-        markArchived(request, LocalDateTime.now(clock));
-    }
-
-    @Transactional
-    public int archiveFinished(UserPrincipal actor, int olderThanDays) {
-        if (!actor.isManager()) {
-            throw new ForbiddenException("Chỉ Logistics Manager được lưu trữ hàng loạt yêu cầu");
-        }
-        Guard.input(olderThanDays >= 0, "Số ngày không được âm");
-        LocalDateTime now = LocalDateTime.now(clock);
-        LocalDateTime cutoff = now.minusDays(olderThanDays);
-        int count = 0;
-        for (TransportationRequest request : requests.findByStatusInAndArchivedFalse(RequestWorkflow.TERMINAL)) {
-            if (!request.getUpdatedAt().isAfter(cutoff)) {
-                markArchived(request, now);
-                count++;
-            }
-        }
-        return count;
-    }
-
-    private void markArchived(TransportationRequest request, LocalDateTime now) {
-        request.setArchived(true);
-        request.setArchivedAt(now);
-    }
-
+    /** Gửi yêu cầu: sinh checklist tuân thủ + chi phí ước tính, thông báo Specialist. */
     @Transactional
     public RequestDetail submit(UserPrincipal actor, Long id) {
-        TransportationRequest request = access.loadOwned(actor, id);
-        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
-        Guard.state(RequestWorkflow.canTransition(request.getStatus(), RequestStatus.SUBMITTED),
-                "Chỉ gửi được bản nháp hoặc yêu cầu cần bổ sung thông tin");
-        Guard.state(!request.getRequestedDepartureDate().isBefore(LocalDate.now(clock)),
+        TransportationRequest r = access.loadOwned(actor, id);
+        AppUser customer = users.getReferenceById(actor.getId());
+        Guard.state(requestHorses.countByRequestId(r.getId()) > 0, "Yêu cầu chưa có ngựa nào");
+        Guard.state(!r.getRequestedDepartureDate().isBefore(LocalDate.now(clock)),
                 "Ngày khởi hành dự kiến đã qua, vui lòng cập nhật");
-        List<RequestHorse> links = requestHorses.findByRequestIdFetch(id);
-        Guard.state(!links.isEmpty(), "Yêu cầu chưa có ngựa nào");
-        for (RequestHorse link : links) {
-            Horse horse = link.getHorse();
-            Guard.state(horse.getOwner().getId().equals(actor.getId()) && horse.getStatus() == HorseStatus.ACTIVE,
-                    "Ngựa không còn thuộc tài khoản hoặc không sẵn sàng vận chuyển");
-            Guard.state(Boolean.TRUE.equals(link.getStallType().getActive()), "Loại chuồng không còn khả dụng");
-        }
-
-        boolean resubmit = request.getStatus() == RequestStatus.INFORMATION_REQUIRED;
-        AppUser customer = request.getCustomer();
-        workflow.transition(request, RequestStatus.SUBMITTED, customer,
-                resubmit ? "Khách hàng gửi lại sau khi bổ sung" : "Khách hàng gửi yêu cầu");
-        compliance.generateChecklist(request, customer);
-        estimates.generateEstimate(request, customer);
+        boolean resubmit = r.getStatus() == INFORMATION_REQUIRED;
+        workflow.transition(r, SUBMITTED, customer, resubmit ? "Khách hàng gửi lại sau khi bổ sung" : "Khách hàng gửi yêu cầu");
+        complianceService.generateChecklist(r, customer);
+        estimateService.generateEstimate(r, customer);
         notifications.notifyRole(Role.TRANSPORT_SPECIALIST, NotificationType.ACTION_REQUIRED,
-                (resubmit ? "Yêu cầu được gửi lại: " : "Yêu cầu mới cần rà soát: ") + request.getRequestNumber(),
-                "Khách hàng " + customer.getFullName() + " đã gửi yêu cầu vận chuyển "
-                        + Countries.name(request.getOriginCountry()) + " → " + Countries.name(request.getDestinationCountry()) + ".",
-                NotificationService.REF_REQUEST, id);
-        return toDetail(actor, request);
+                (resubmit ? "Yêu cầu được gửi lại: " : "Yêu cầu mới cần rà soát: ") + r.getRequestNumber(),
+                "Khách hàng " + r.getCustomer().getFullName() + " đã gửi yêu cầu vận chuyển "
+                        + Countries.name(r.getOriginCountry()) + " → " + Countries.name(r.getDestinationCountry()) + ".",
+                NotificationService.REF_REQUEST, r.getId());
+        return toDetail(actor, r);
     }
 
     @Transactional
     public RequestDetail cancel(UserPrincipal actor, Long id, DecisionRequest body) {
+        TransportationRequest r = actor.isCustomer() ? access.loadOwned(actor, id) : access.load(id);
         if (!actor.isCustomer() && !actor.isManager()) {
             throw new ForbiddenException("Chỉ khách hàng hoặc Logistics Manager được hủy yêu cầu");
         }
-        TransportationRequest request = access.loadVisible(actor, id);
-        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
-        String note = noteOr(body, "Hủy yêu cầu");
-        workflow.transition(request, RequestStatus.CANCELLED, users.getReferenceById(actor.getId()), note);
-        request.setLastDecisionNote(note);
-        estimates.closeOpenQuotes(request);
+        Guard.state(EnumSet.of(DRAFT, SUBMITTED, UNDER_DOCUMENT_REVIEW, INFORMATION_REQUIRED, COMPLIANCE_REVIEW,
+                        PENDING_MANAGER_APPROVAL, APPROVED, QUOTE_SENT, QUOTE_REJECTED).contains(r.getStatus()),
+                "Không thể hủy yêu cầu sau khi đã chấp nhận báo giá");
+        AppUser user = users.getReferenceById(actor.getId());
+        String note = body == null || body.note() == null || body.note().isBlank() ? "Hủy yêu cầu" : body.note();
+        workflow.transition(r, CANCELLED, user, note);
+        r.setLastDecisionNote(note);
+        estimateService.closeOpenQuotes(r);
         if (actor.isManager()) {
-            notifications.notify(request.getCustomer(), NotificationType.WARNING,
-                    "Yêu cầu " + request.getRequestNumber() + " đã bị hủy", note, NotificationService.REF_REQUEST, id);
-        } else if (request.getSubmittedAt() != null) {
+            notifications.notify(r.getCustomer(), NotificationType.WARNING,
+                    "Yêu cầu " + r.getRequestNumber() + " đã bị hủy", note, NotificationService.REF_REQUEST, r.getId());
+        } else if (r.getSubmittedAt() != null) {
             notifications.notifyRole(Role.LOGISTICS_MANAGER, NotificationType.INFO,
-                    "Khách hàng hủy yêu cầu " + request.getRequestNumber(), note, NotificationService.REF_REQUEST, id);
+                    "Khách hàng hủy yêu cầu " + r.getRequestNumber(), note, NotificationService.REF_REQUEST, r.getId());
         }
-        return toDetail(actor, request);
+        return toDetail(actor, r);
     }
 
+    // ================================================================== specialist actions
     @Transactional
     public RequestDetail startDocumentReview(UserPrincipal actor, Long id) {
-        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST);
-        workflow.transition(request, RequestStatus.UNDER_DOCUMENT_REVIEW, users.getReferenceById(actor.getId()),
-                "Bắt đầu rà soát tài liệu");
-        return toDetail(actor, request);
+        requireRole(actor, Role.TRANSPORT_SPECIALIST);
+        TransportationRequest r = access.load(id);
+        workflow.transition(r, UNDER_DOCUMENT_REVIEW, users.getReferenceById(actor.getId()), "Bắt đầu rà soát tài liệu");
+        return toDetail(actor, r);
     }
 
     @Transactional
     public RequestDetail completeDocumentReview(UserPrincipal actor, Long id, DecisionRequest body) {
-        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST);
-        checkPendingDocuments(id);
-        workflow.transition(request, RequestStatus.COMPLIANCE_REVIEW, users.getReferenceById(actor.getId()),
+        requireRole(actor, Role.TRANSPORT_SPECIALIST);
+        TransportationRequest r = access.load(id);
+        long pending = documents.countByRequestIdAndReviewStatus(r.getId(), DocumentReviewStatus.PENDING_REVIEW);
+        Guard.state(pending == 0, "Còn " + pending + " tài liệu chờ rà soát");
+        workflow.transition(r, COMPLIANCE_REVIEW, users.getReferenceById(actor.getId()),
                 noteOr(body, "Hoàn tất rà soát tài liệu"));
-        return toDetail(actor, request);
+        return toDetail(actor, r);
     }
 
+    /** Xác nhận đủ hồ sơ tuân thủ → chuyển Manager phê duyệt. */
     @Transactional
     public RequestDetail completeCompliance(UserPrincipal actor, Long id, DecisionRequest body) {
-        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST);
-        checkCompliance(id);
-        workflow.transition(request, RequestStatus.PENDING_MANAGER_APPROVAL, users.getReferenceById(actor.getId()),
+        requireRole(actor, Role.TRANSPORT_SPECIALIST);
+        TransportationRequest r = access.load(id);
+        ComplianceSummary summary = complianceSummary(r.getId());
+        Guard.state(summary.total() > 0, "Yêu cầu chưa có checklist tuân thủ");
+        Guard.state(summary.complete(), "Checklist chưa đạt: còn " + (summary.total() - summary.approved())
+                + " mục bắt buộc chưa được duyệt hoặc miễn trừ");
+        workflow.transition(r, PENDING_MANAGER_APPROVAL, users.getReferenceById(actor.getId()),
                 noteOr(body, "Hồ sơ tuân thủ đầy đủ"));
         notifications.notifyRole(Role.LOGISTICS_MANAGER, NotificationType.ACTION_REQUIRED,
-                "Chờ phê duyệt: " + request.getRequestNumber(), "Hồ sơ tuân thủ đã đầy đủ, cần quyết định phê duyệt.",
-                NotificationService.REF_REQUEST, id);
-        return toDetail(actor, request);
+                "Chờ phê duyệt: " + r.getRequestNumber(),
+                "Hồ sơ tuân thủ của yêu cầu " + r.getRequestNumber() + " đã đầy đủ, cần quyết định phê duyệt.",
+                NotificationService.REF_REQUEST, r.getId());
+        return toDetail(actor, r);
     }
 
+    // ================================================================== manager / specialist decisions
     @Transactional
     public RequestDetail requestInformation(UserPrincipal actor, Long id, DecisionRequest body) {
-        TransportationRequest request = loadForReview(actor, id, Role.TRANSPORT_SPECIALIST, Role.LOGISTICS_MANAGER);
-        Guard.state(canRequestInformation(actor, request.getStatus()), "Yêu cầu không còn ở bước rà soát của bạn");
-        String note = noteOr(body, "");
-        Guard.input(!note.isEmpty(), "Cần ghi rõ thông tin hoặc tài liệu cần bổ sung");
-        workflow.transition(request, RequestStatus.INFORMATION_REQUIRED, users.getReferenceById(actor.getId()), note);
-        request.setLastDecisionNote(note);
-        notifications.notify(request.getCustomer(), NotificationType.ACTION_REQUIRED,
-                "Cần bổ sung thông tin cho " + request.getRequestNumber(), note, NotificationService.REF_REQUEST, id);
-        return toDetail(actor, request);
+        if (!actor.isManager() && !actor.isSpecialist()) {
+            throw new ForbiddenException("Chỉ Specialist hoặc Logistics Manager được yêu cầu bổ sung");
+        }
+        String note = requireNote(body, "Cần ghi rõ thông tin/tài liệu cần bổ sung");
+        TransportationRequest r = access.load(id);
+        workflow.transition(r, INFORMATION_REQUIRED, users.getReferenceById(actor.getId()), note);
+        r.setLastDecisionNote(note);
+        notifications.notify(r.getCustomer(), NotificationType.ACTION_REQUIRED,
+                "Cần bổ sung thông tin cho " + r.getRequestNumber(), note, NotificationService.REF_REQUEST, r.getId());
+        return toDetail(actor, r);
     }
 
     @Transactional
     public RequestDetail approve(UserPrincipal actor, Long id, DecisionRequest body) {
-        TransportationRequest request = loadForReview(actor, id, Role.LOGISTICS_MANAGER);
-        Guard.state(request.getStatus() == RequestStatus.PENDING_MANAGER_APPROVAL,
-                "Yêu cầu chưa được chuyển cho quản lý phê duyệt");
-        // Tài liệu và checklist có thể thay đổi sau khi chuyên viên chuyển hồ sơ.
-        checkCompliance(id);
+        requireRole(actor, Role.LOGISTICS_MANAGER);
+        TransportationRequest r = access.load(id);
+        Guard.state(r.getStatus() == PENDING_MANAGER_APPROVAL,
+                "Chỉ phê duyệt được yêu cầu ở trạng thái Chờ quản lý phê duyệt");
         String note = noteOr(body, "Phê duyệt yêu cầu");
-        workflow.transition(request, RequestStatus.APPROVED, users.getReferenceById(actor.getId()), note);
-        request.setLastDecisionNote(note);
-        notifications.notify(request.getCustomer(), NotificationType.SUCCESS,
-                "Yêu cầu " + request.getRequestNumber() + " đã được phê duyệt",
+        workflow.transition(r, APPROVED, users.getReferenceById(actor.getId()), note);
+        r.setLastDecisionNote(note);
+        notifications.notify(r.getCustomer(), NotificationType.SUCCESS,
+                "Yêu cầu " + r.getRequestNumber() + " đã được phê duyệt",
                 "Báo giá cuối sẽ được gửi sau khi đội vận hành xác nhận chi phí.",
-                NotificationService.REF_REQUEST, id);
-        return toDetail(actor, request);
+                NotificationService.REF_REQUEST, r.getId());
+        return toDetail(actor, r);
     }
 
     @Transactional
     public RequestDetail reject(UserPrincipal actor, Long id, DecisionRequest body) {
-        TransportationRequest request = loadForReview(actor, id, Role.LOGISTICS_MANAGER);
-        String note = noteOr(body, "");
-        Guard.input(!note.isEmpty(), "Cần ghi lý do từ chối");
-        workflow.transition(request, RequestStatus.REJECTED, users.getReferenceById(actor.getId()), note);
-        request.setLastDecisionNote(note);
-        estimates.closeOpenQuotes(request);
-        notifications.notify(request.getCustomer(), NotificationType.WARNING,
-                "Yêu cầu " + request.getRequestNumber() + " bị từ chối", note, NotificationService.REF_REQUEST, id);
-        return toDetail(actor, request);
+        requireRole(actor, Role.LOGISTICS_MANAGER);
+        String note = requireNote(body, "Cần ghi lý do từ chối");
+        TransportationRequest r = access.load(id);
+        workflow.transition(r, REJECTED, users.getReferenceById(actor.getId()), note);
+        r.setLastDecisionNote(note);
+        estimateService.closeOpenQuotes(r);
+        notifications.notify(r.getCustomer(), NotificationType.WARNING,
+                "Yêu cầu " + r.getRequestNumber() + " bị từ chối", note, NotificationService.REF_REQUEST, r.getId());
+        return toDetail(actor, r);
     }
 
-    private boolean canRequestInformation(UserPrincipal actor, RequestStatus status) {
-        return RequestWorkflow.canTransition(status, RequestStatus.INFORMATION_REQUIRED)
-                && (actor.isManager() || (actor.isSpecialist() && status != RequestStatus.PENDING_MANAGER_APPROVAL));
-    }
-
-    private TransportationRequest loadForReview(UserPrincipal actor, Long id, Role... roles) {
-        if (!List.of(roles).contains(actor.getRole())) {
-            throw new ForbiddenException("Bạn không có quyền thực hiện thao tác thẩm định này");
-        }
-        TransportationRequest request = access.loadVisible(actor, id);
-        Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
-        return request;
-    }
-
-    private long pendingDocuments(Long id) {
-        return documents.countByRequestIdAndReviewStatus(id, DocumentReviewStatus.PENDING_REVIEW);
-    }
-
-    private void checkPendingDocuments(Long id) {
-        long pending = pendingDocuments(id);
-        Guard.state(pending == 0, "Còn " + pending + " tài liệu chờ rà soát");
-    }
-
-    private void checkCompliance(Long id) {
-        checkPendingDocuments(id);
-        ComplianceSummary summary = compliance.summary(id);
-        Guard.state(summary.total() > 0, "Yêu cầu chưa có checklist tuân thủ bắt buộc");
-        Guard.state(summary.complete(), "Còn " + (summary.total() - summary.approved())
-                + " mục bắt buộc chưa được duyệt hoặc miễn trừ");
-    }
-
-    private String noteOr(DecisionRequest body, String fallback) {
-        return body == null || body.note() == null || body.note().isBlank() ? fallback : body.note().strip();
-    }
-
+    // ================================================================== helpers
     private void validate(RequestUpsert req) {
         Guard.input(Countries.isSupported(req.originCountry()), "Quốc gia đi không được hỗ trợ");
         Guard.input(Countries.isSupported(req.destinationCountry()), "Quốc gia đến không được hỗ trợ");
@@ -377,150 +320,223 @@ public class RequestService {
             Guard.input(req.returnDate().isAfter(req.requestedDepartureDate()), "Ngày quay về phải sau ngày khởi hành");
         }
         Set<Long> seen = new HashSet<>();
-        for (RequestHorseInput input : req.horses()) {
-            Guard.input(seen.add(input.horseId()), "Một ngựa bị chọn hai lần");
+        for (RequestHorseInput h : req.horses()) {
+            Guard.input(seen.add(h.horseId()), "Một ngựa bị chọn hai lần");
         }
     }
 
-    private void apply(TransportationRequest request, RequestUpsert req) {
-        request.setOriginCountry(req.originCountry());
-        request.setOriginAddress(req.originAddress().trim());
-        request.setDestinationCountry(req.destinationCountry());
-        request.setDestinationAddress(req.destinationAddress().trim());
-        request.setRequestedDepartureDate(req.requestedDepartureDate());
-        request.setReturnDate(req.movementType() == MovementType.TEMPORARY ? req.returnDate() : null);
-        request.setMovementType(req.movementType());
-        request.setPurpose(req.purpose());
-        request.setTransportMode(req.transportMode());
-        request.setCurrency(req.currency() == null ? "USD" : req.currency());
-        request.setSpecialRequirements(req.specialRequirements());
-        request.setNotes(req.notes());
+    private void apply(TransportationRequest r, RequestUpsert req) {
+        r.setOriginCountry(req.originCountry());
+        r.setOriginAddress(req.originAddress().trim());
+        r.setDestinationCountry(req.destinationCountry());
+        r.setDestinationAddress(req.destinationAddress().trim());
+        r.setRequestedDepartureDate(req.requestedDepartureDate());
+        r.setReturnDate(req.movementType() == MovementType.TEMPORARY ? req.returnDate() : null);
+        r.setMovementType(req.movementType());
+        r.setPurpose(req.purpose());
+        r.setTransportMode(req.transportMode());
+        r.setCurrency(req.currency() == null ? "USD" : req.currency());
+        r.setSpecialRequirements(req.specialRequirements());
+        r.setNotes(req.notes());
     }
 
-    private void replaceHorses(UserPrincipal actor, TransportationRequest request, List<RequestHorseInput> inputs) {
-        List<RequestHorse> replacement = new ArrayList<>();
-        BigDecimal total = Money.zero();
-        for (RequestHorseInput input : inputs) {
-            Horse horse = horses.findById(input.horseId())
-                    .orElseThrow(() -> new NotFoundException("Không tìm thấy ngựa #" + input.horseId()));
-            if (!horse.getOwner().getId().equals(actor.getId())) {
-                throw new ForbiddenException("Ngựa không thuộc tài khoản của bạn");
-            }
-            Guard.input(horse.getStatus() == HorseStatus.ACTIVE, "Ngựa không ở trạng thái sẵn sàng vận chuyển");
-            StallType stall = stallTypes.findById(input.stallTypeId())
-                    .filter(value -> Boolean.TRUE.equals(value.getActive()))
-                    .orElseThrow(() -> new NotFoundException("Loại chuồng không hợp lệ"));
-            RequestHorse link = new RequestHorse();
-            link.setRequest(request);
-            link.setHorse(horse);
-            link.setStallType(stall);
-            link.setDeclaredValue(Money.of(input.declaredValue()));
-            link.setNotes(input.notes());
-            replacement.add(link);
-            total = total.add(link.getDeclaredValue());
-        }
-        requestHorses.deleteByRequestId(request.getId());
+    /** Thay toàn bộ danh sách ngựa; tổng giá trị khai báo do backend tự cộng. */
+    private void replaceHorses(UserPrincipal actor, TransportationRequest r, List<RequestHorseInput> inputs) {
+        requestHorses.deleteByRequestId(r.getId());
         requestHorses.flush();
-        requestHorses.saveAll(replacement);
-        request.setDeclaredValueTotal(total);
-    }
-
-    private RequestSummary toSummary(TransportationRequest request, List<RequestHorse> links) {
-        return new RequestSummary(request.getId(), request.getRequestNumber(), request.getCustomer().getId(),
-                request.getCustomer().getFullName(), request.getOriginCountry(), request.getOriginAddress(),
-                request.getDestinationCountry(), request.getDestinationAddress(), request.getRequestedDepartureDate(),
-                request.getMovementType(), request.getPurpose(), request.getTransportMode(), request.getStatus(),
-                links.size(), links.stream().map(link -> link.getHorse().getRegisteredName()).toList(),
-                request.getDeclaredValueTotal(), request.getCurrency(), request.getCreatedAt(), request.getSubmittedAt());
-    }
-
-    private RequestDetail toDetail(UserPrincipal actor, TransportationRequest request) {
-        Long id = request.getId();
-        List<RequestHorseResponse> horseList = requestHorses.findByRequestIdFetch(id).stream()
-                .map(link -> new RequestHorseResponse(link.getId(), link.getHorse().getId(),
-                        link.getHorse().getRegisteredName(), link.getHorse().getMicrochipNumber(),
-                        link.getHorse().getPassportNumber(), link.getHorse().getBreed(), link.getStallType().getId(),
-                        link.getStallType().getCode(), link.getStallType().getName(), link.getStallType().getWidthCm(),
-                        link.getStallType().getSurcharge(), link.getDeclaredValue(), link.getNotes()))
-                .toList();
-        List<StatusHistoryResponse> history = histories.findByRequestIdOrderByChangedAtAscIdAsc(id).stream()
-                .map(entry -> new StatusHistoryResponse(entry.getFromStatus(), entry.getToStatus(),
-                        entry.getChangedBy().getFullName(), entry.getChangedBy().getRole(), entry.getNote(), entry.getChangedAt()))
-                .toList();
-        QuoteRef estimate = quotes.findFirstByRequestIdAndQuoteTypeOrderByVersionNoDesc(id, QuoteType.ESTIMATE)
-                .map(quote -> new QuoteRef(quote.getId(), quote.getQuoteNumber(), quote.getVersionNo(), quote.getStatus(),
-                        quote.getTotalAmount(), quote.getCurrency())).orElse(null);
-        QuoteRef latest = quotes.findFirstByRequestIdAndQuoteTypeOrderByVersionNoDesc(id, QuoteType.FINAL)
-                .filter(quote -> !actor.isCustomer() || quote.getSentAt() != null)
-                .map(quote -> new QuoteRef(quote.getId(), quote.getQuoteNumber(), quote.getVersionNo(), quote.getStatus(),
-                        quote.getTotalAmount(), quote.getCurrency())).orElse(null);
-        Long invoiceId = invoices.findFirstByRequestIdAndStatusNotOrderByIdDesc(id, InvoiceStatus.CANCELLED)
-                .map(invoice -> invoice.getId()).orElse(null);
-        List<TripRef> tripRefs = trips.findByRequestIdOrderByPlannedDepartureAsc(id).stream()
-                .map(trip -> new TripRef(trip.getId(), trip.getTripNumber(), trip.getStatus(), trip.getPlannedDeparture()))
-                .toList();
-        ComplianceSummary checklist = compliance.summary(id);
-        AppUser customer = request.getCustomer();
-        return new RequestDetail(id, request.getRequestNumber(), customer.getId(), customer.getFullName(),
-                customer.getEmail(), customer.getPhone(), request.getOriginCountry(), request.getOriginAddress(),
-                request.getDestinationCountry(), request.getDestinationAddress(), request.getRequestedDepartureDate(),
-                request.getReturnDate(), request.getMovementType(), request.getPurpose(), request.getTransportMode(),
-                request.getDeclaredValueTotal(), request.getCurrency(), request.getSpecialRequirements(), request.getNotes(),
-                request.getStatus(), request.getLastDecisionNote(), request.getCreatedAt(), request.getSubmittedAt(),
-                request.getApprovedAt(), request.getCompletedAt(), horseList, history, checklist, estimate, latest,
-                invoiceId, tripRefs, allowedActions(actor, request, checklist));
-    }
-
-    private List<String> allowedActions(UserPrincipal actor, TransportationRequest request, ComplianceSummary checklist) {
-        List<String> actions = new ArrayList<>();
-        if (Boolean.TRUE.equals(request.getArchived())) {
-            return actions;
+        BigDecimal total = Money.zero();
+        for (RequestHorseInput in : inputs) {
+            Horse horse = horses.findById(in.horseId())
+                    .orElseThrow(() -> new NotFoundException("Không tìm thấy ngựa #" + in.horseId()));
+            if (!horse.getOwner().getId().equals(actor.getId())) {
+                throw new ForbiddenException("Ngựa " + horse.getRegisteredName() + " không thuộc tài khoản của bạn");
+            }
+            Guard.input(horse.getStatus() == HorseStatus.ACTIVE,
+                    "Ngựa " + horse.getRegisteredName() + " không ở trạng thái sẵn sàng");
+            StallType stall = stallTypes.findById(in.stallTypeId())
+                    .filter(s -> Boolean.TRUE.equals(s.getActive()))
+                    .orElseThrow(() -> new NotFoundException("Loại chuồng không hợp lệ"));
+            StallRecommender.requireFits(horse, stall);
+            RequestHorse rh = new RequestHorse();
+            rh.setRequest(r);
+            rh.setHorse(horse);
+            rh.setStallType(stall);
+            rh.setDeclaredValue(Money.of(in.declaredValue()));
+            rh.setNotes(in.notes());
+            requestHorses.save(rh);
+            total = total.add(rh.getDeclaredValue());
         }
-        boolean owner = access.isOwner(actor, request);
-        if (owner) {
-            if (RequestWorkflow.EDITABLE.contains(request.getStatus())) {
+        r.setDeclaredValueTotal(total);
+    }
+
+    private static void requireRole(UserPrincipal actor, Role role) {
+        if (!actor.hasRole(role)) {
+            throw new ForbiddenException("Thao tác dành cho " + role.getLabel());
+        }
+    }
+
+    private static String requireNote(DecisionRequest body, String message) {
+        Guard.input(body != null && body.note() != null && !body.note().isBlank(), message);
+        return body.note().trim();
+    }
+
+    private static String noteOr(DecisionRequest body, String fallback) {
+        return body == null || body.note() == null || body.note().isBlank() ? fallback : body.note().trim();
+    }
+
+    public ComplianceSummary complianceSummary(Long requestId) {
+        return complianceService.summary(requestId);
+    }
+
+    private RequestSummary toSummary(TransportationRequest r, List<RequestHorse> rhs) {
+        return new RequestSummary(r.getId(), r.getRequestNumber(), r.getCustomer().getId(),
+                r.getCustomer().getFullName(), r.getOriginCountry(), r.getOriginAddress(), r.getDestinationCountry(),
+                r.getDestinationAddress(), r.getRequestedDepartureDate(), r.getMovementType(), r.getPurpose(),
+                r.getTransportMode(), r.getStatus(), rhs.size(),
+                rhs.stream().map(rh -> rh.getHorse().getRegisteredName()).toList(),
+                r.getDeclaredValueTotal(), r.getCurrency(), r.getCreatedAt(), r.getSubmittedAt());
+    }
+
+    private RequestDetail toDetail(UserPrincipal actor, TransportationRequest r) {
+        List<RequestHorseResponse> horseList = requestHorses.findByRequestIdFetch(r.getId()).stream()
+                .map(rh -> new RequestHorseResponse(rh.getId(), rh.getHorse().getId(),
+                        rh.getHorse().getRegisteredName(), rh.getHorse().getMicrochipNumber(),
+                        rh.getHorse().getPassportNumber(), rh.getHorse().getBreed(), rh.getStallType().getId(),
+                        rh.getStallType().getCode(), rh.getStallType().getName(), rh.getStallType().getWidthCm(),
+                        rh.getStallType().getSurcharge(), rh.getDeclaredValue(), rh.getNotes()))
+                .toList();
+        List<StatusHistoryResponse> history = histories.findByRequestIdOrderByChangedAtAscIdAsc(r.getId()).stream()
+                .map(h -> new StatusHistoryResponse(h.getFromStatus(), h.getToStatus(), h.getChangedBy().getFullName(),
+                        h.getChangedBy().getRole(), h.getNote(), h.getChangedAt()))
+                .toList();
+        QuoteRef estimate = quotes.findFirstByRequestIdAndQuoteTypeOrderByVersionNoDesc(r.getId(), QuoteType.ESTIMATE)
+                .map(RequestService::toQuoteRef).orElse(null);
+        QuoteRef latest = quotes.findFirstByRequestIdAndQuoteTypeOrderByVersionNoDesc(r.getId(), QuoteType.FINAL)
+                .filter(q -> !actor.isCustomer() || q.getSentAt() != null)
+                .map(RequestService::toQuoteRef).orElse(null);
+        Long invoiceId = invoices.findFirstByRequestIdAndStatusNotOrderByIdDesc(r.getId(), InvoiceStatus.CANCELLED)
+                .map(i -> i.getId()).orElse(null);
+        List<TripRef> tripRefs = trips.findByRequestIdOrderByPlannedDepartureAsc(r.getId()).stream()
+                .map(t -> new TripRef(t.getId(), t.getTripNumber(), t.getStatus(), t.getPlannedDeparture()))
+                .toList();
+        ComplianceSummary compliance = complianceSummary(r.getId());
+        AppUser c = r.getCustomer();
+        return new RequestDetail(r.getId(), r.getRequestNumber(), c.getId(), c.getFullName(), c.getEmail(),
+                c.getPhone(), r.getOriginCountry(), r.getOriginAddress(), r.getDestinationCountry(),
+                r.getDestinationAddress(), r.getRequestedDepartureDate(), r.getReturnDate(), r.getMovementType(),
+                r.getPurpose(), r.getTransportMode(), r.getDeclaredValueTotal(), r.getCurrency(),
+                r.getSpecialRequirements(), r.getNotes(), r.getStatus(), r.getLastDecisionNote(), r.getCreatedAt(),
+                r.getSubmittedAt(), r.getApprovedAt(), r.getCompletedAt(), horseList, history, compliance, estimate,
+                latest, invoiceId, tripRefs, allowedActions(actor, r, compliance, latest));
+    }
+
+    private static QuoteRef toQuoteRef(Quote q) {
+        return new QuoteRef(q.getId(), q.getQuoteNumber(), q.getVersionNo(), q.getStatus(), q.getTotalAmount(),
+                q.getCurrency());
+    }
+
+    /** Danh sách hành động frontend được phép hiển thị (backend vẫn kiểm tra lại khi gọi). */
+    private List<String> allowedActions(UserPrincipal actor, TransportationRequest r, ComplianceSummary compliance,
+                                        QuoteRef latest) {
+        List<String> actions = new ArrayList<>();
+        RequestStatus s = r.getStatus();
+        if (access.isOwner(actor, r)) {
+            if (RequestWorkflow.EDITABLE.contains(s)) {
                 actions.add("EDIT");
                 actions.add("SUBMIT");
                 actions.add("UPLOAD_DOCUMENT");
-            } else if (RequestWorkflow.IN_REVIEW.contains(request.getStatus())) {
+            }
+            if (RequestWorkflow.IN_REVIEW.contains(s)) {
                 actions.add("UPLOAD_DOCUMENT");
             }
+            if (EnumSet.of(DRAFT, SUBMITTED, UNDER_DOCUMENT_REVIEW, INFORMATION_REQUIRED, COMPLIANCE_REVIEW,
+                    PENDING_MANAGER_APPROVAL, APPROVED, QUOTE_SENT, QUOTE_REJECTED).contains(s)) {
+                actions.add("CANCEL");
+            }
+            if (s == QUOTE_SENT && latest != null) {
+                actions.add("RESPOND_QUOTE");
+            }
+            if (EnumSet.of(TRIP_PLANNED, COMPLETED).contains(s)) {
+                actions.add("CREATE_CLAIM");
+            }
         }
-        RequestStatus status = request.getStatus();
         if (actor.isSpecialist()) {
-            if (status == RequestStatus.SUBMITTED) {
+            if (s == SUBMITTED) {
                 actions.add("START_REVIEW");
             }
-            if (status == RequestStatus.UNDER_DOCUMENT_REVIEW && pendingDocuments(request.getId()) == 0) {
+            if (s == UNDER_DOCUMENT_REVIEW) {
                 actions.add("COMPLETE_DOCUMENT_REVIEW");
             }
-            if (status == RequestStatus.COMPLIANCE_REVIEW && checklist.complete()
-                    && pendingDocuments(request.getId()) == 0) {
+            if (s == COMPLIANCE_REVIEW && compliance.complete()) {
                 actions.add("COMPLETE_COMPLIANCE");
             }
-        }
-        if (canRequestInformation(actor, status)) {
-            if (actor.isSpecialist()) {
+            if (EnumSet.of(SUBMITTED, UNDER_DOCUMENT_REVIEW, COMPLIANCE_REVIEW).contains(s)) {
                 actions.add("REVIEW_DOCUMENTS");
+                actions.add("REQUEST_INFORMATION");
             }
-            actions.add("REQUEST_INFORMATION");
         }
         if (actor.isManager()) {
-            if (status == RequestStatus.PENDING_MANAGER_APPROVAL && checklist.complete()
-                    && pendingDocuments(request.getId()) == 0) {
+            if (s == PENDING_MANAGER_APPROVAL) {
                 actions.add("APPROVE");
             }
-            if (RequestWorkflow.canTransition(status, RequestStatus.REJECTED)) {
+            if (RequestWorkflow.IN_REVIEW.contains(s) || s == INFORMATION_REQUIRED) {
                 actions.add("REJECT");
             }
-            if (status == RequestStatus.APPROVED || status == RequestStatus.QUOTE_SENT
-                    || status == RequestStatus.QUOTE_REJECTED) {
+            if (RequestWorkflow.IN_REVIEW.contains(s)) {
+                actions.add("REQUEST_INFORMATION");
+            }
+            if (EnumSet.of(APPROVED, QUOTE_SENT, QUOTE_REJECTED).contains(s)) {
                 actions.add("BUILD_QUOTE");
             }
+            if (!RequestWorkflow.TERMINAL.contains(s) && s != QUOTE_ACCEPTED && s != READY_FOR_PLANNING
+                    && s != TRIP_PLANNED) {
+                actions.add("CANCEL");
+            }
         }
-        if ((owner || actor.isManager()) && RequestWorkflow.canTransition(status, RequestStatus.CANCELLED)) {
-            actions.add("CANCEL");
+        if (actor.isCoordinator() && EnumSet.of(READY_FOR_PLANNING, TRIP_PLANNED).contains(s)) {
+            actions.add("PLAN_TRIP");
         }
         return actions;
+    }
+
+    // ================================================================== lưu trữ (xóa mềm)
+    private static final EnumSet<RequestStatus> CUSTOMER_REMOVABLE = EnumSet.of(DRAFT, CANCELLED, REJECTED);
+    private static final EnumSet<RequestStatus> MANAGER_REMOVABLE = EnumSet.of(CANCELLED, REJECTED, COMPLETED);
+
+    /**
+     * Xóa (lưu trữ) yêu cầu: khách xóa yêu cầu NHÁP/đã hủy/bị từ chối của mình; Manager xóa thêm yêu cầu đã hoàn tất.
+     * Yêu cầu còn đang xử lý phải hủy trước. Dữ liệu vẫn giữ cho báo cáo.
+     */
+    @Transactional
+    public void archive(UserPrincipal actor, Long id) {
+        TransportationRequest r = actor.isCustomer() ? access.loadOwned(actor, id) : access.load(id);
+        if (!actor.isCustomer() && !actor.isManager()) {
+            throw new ForbiddenException("Chỉ khách hàng hoặc Logistics Manager được xóa yêu cầu");
+        }
+        Guard.state(!Boolean.TRUE.equals(r.getArchived()), "Yêu cầu đã được lưu trữ");
+        Guard.state((actor.isManager() ? MANAGER_REMOVABLE : CUSTOMER_REMOVABLE).contains(r.getStatus()),
+                actor.isManager() ? "Chỉ xóa được yêu cầu đã hoàn tất, đã hủy hoặc bị từ chối; yêu cầu đang xử lý hãy hủy trước"
+                        : "Chỉ xóa được yêu cầu nháp, đã hủy hoặc bị từ chối; yêu cầu đang xử lý hãy hủy trước");
+        r.setArchived(true);
+        r.setArchivedAt(LocalDateTime.now(clock));
+    }
+
+    /** Manager dọn hàng loạt yêu cầu đã hoàn tất/hủy/từ chối không cập nhật từ {@code olderThanDays} ngày. */
+    @Transactional
+    public int archiveFinished(UserPrincipal actor, int olderThanDays) {
+        if (!actor.isManager()) {
+            throw new ForbiddenException("Chỉ Logistics Manager được dọn yêu cầu đã hoàn tất");
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime limit = now.minusDays(Math.max(olderThanDays, 0));
+        int n = 0;
+        for (TransportationRequest r : requests.findByStatusInAndArchivedFalse(MANAGER_REMOVABLE)) {
+            if (r.getUpdatedAt() == null || !r.getUpdatedAt().isAfter(limit)) {
+                r.setArchived(true);
+                r.setArchivedAt(now);
+                n++;
+            }
+        }
+        return n;
     }
 }

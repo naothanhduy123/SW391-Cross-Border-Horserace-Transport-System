@@ -3,9 +3,8 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { reportApi } from '../../api/endpoints';
 import { useCurrentUser } from '../../app/AuthContext';
 import { useAsync } from '../../hooks/useAsync';
-import { AsyncView, Card, DemoTag, EmptyState, Icon, KpiCard, LinkButton, PageHeader, StatusBadge } from '../../components';
+import { AsyncView, Card, EmptyState, Icon, KpiCard, LinkButton, PageHeader, StatusBadge } from '../../components';
 import type { Dashboard, DashboardSection } from '../../types/api';
-import { canAccess } from '../../routes/access';
 
 const CARD_ICONS: Record<string, string> = {
   activeRequests: 'bi-clipboard-check', pendingDocuments: 'bi-file-earmark-text', quotesAwaiting: 'bi-receipt',
@@ -15,13 +14,6 @@ const CARD_ICONS: Record<string, string> = {
   readyForPlanning: 'bi-calendar2-plus', needAssignment: 'bi-person-plus', upcoming: 'bi-calendar-event',
   availableVehicles: 'bi-truck-front', activeRoutes: 'bi-signpost-2', assigned: 'bi-list-task', running: 'bi-speedometer2',
   handover: 'bi-box-arrow-in-down', incidents: 'bi-exclamation-triangle',
-};
-
-const CARD_LINKS: Record<string, string> = {
-  activeRequests: '/requests', awaitingApproval: '/requests', activeTrips: '/trips',
-  delayedTrips: '/trips', upcoming: '/trips', assigned: '/trips', running: '/trips',
-  readyForPlanning: '/planning', needAssignment: '/planning', availableVehicles: '/fleet',
-  pendingHandovers: '/handovers', handover: '/handovers',
 };
 
 function SectionCard({ s }: { s: DashboardSection }) {
@@ -70,16 +62,14 @@ function DashboardView({ d }: { d: Dashboard }) {
       <PageHeader
         title={d.greeting}
         subtitle={new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date())}
-        meta={<DemoTag>Số liệu lấy từ cơ sở dữ liệu (dữ liệu demo)</DemoTag>}
         actions={QUICK_ACTIONS[user.role]?.map((a) => (
           <LinkButton key={a.to} to={a.to} icon={a.icon} variant={a.variant ?? 'primary'}>{a.label}</LinkButton>
         ))}
       />
       <div className={`app-grid app-grid-${Math.min(d.cards.length, 6)}`}>
-        {d.cards.map((c) => {
-          const link = c.link ?? CARD_LINKS[c.key];
-          return <KpiCard key={c.key} label={c.label} value={c.value} hint={c.hint} tone={c.tone} to={link && canAccess(link, user.role) ? link : undefined} icon={CARD_ICONS[c.key] ?? 'bi-bar-chart'} />;
-        })}
+        {d.cards.map((c) => (
+          <KpiCard key={c.key} label={c.label} value={c.value} hint={c.hint} tone={c.tone} to={c.link} icon={CARD_ICONS[c.key] ?? 'bi-bar-chart'} />
+        ))}
       </div>
       <div className="app-grid app-grid-3">
         {d.sections.map((s) => (
@@ -95,7 +85,7 @@ function DashboardView({ d }: { d: Dashboard }) {
                 <XAxis dataKey="label" tick={{ fontSize: 12 }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
                 <Tooltip />
-                <Bar dataKey="value" name="Số lượng" fill="#0F4D3A" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="value" name="Số lượng" fill="#208549" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -106,12 +96,7 @@ function DashboardView({ d }: { d: Dashboard }) {
 }
 
 export function DashboardPage() {
-  const user = useCurrentUser();
-  const state = useAsync(async () => {
-    const dashboard = await reportApi.dashboard();
-    if (dashboard.role !== user.role) throw new Error('Bảng điều khiển không khớp với vai trò tài khoản.');
-    return dashboard;
-  }, [user.id, user.role]);
+  const state = useAsync(() => reportApi.dashboard(), []);
   return (
     <AsyncView state={state}>
       {(d) => (

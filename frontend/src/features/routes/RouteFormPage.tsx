@@ -62,6 +62,7 @@ function Form({ id, initial, baseId }: { id?: number; initial: RoutePayload; bas
     </div>
   );
 }
+
 export function RouteCreatePage() {
   return (
     <>
@@ -85,4 +86,3 @@ export function RouteEditPage() {
     </AsyncView>
   );
 }
-

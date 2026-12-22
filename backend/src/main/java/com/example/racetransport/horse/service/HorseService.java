@@ -8,6 +8,7 @@ import com.example.racetransport.common.util.Countries;
 import com.example.racetransport.common.util.Guard;
 import com.example.racetransport.horse.dto.HorseDtos.HorseRequest;
 import com.example.racetransport.horse.dto.HorseDtos.HorseResponse;
+import com.example.racetransport.horse.dto.HorseDtos.StallRecommendationResponse;
 import com.example.racetransport.horse.dto.HorseDtos.StallTypeResponse;
 import com.example.racetransport.horse.entity.Horse;
 import com.example.racetransport.horse.entity.HorseStatus;
@@ -21,6 +22,7 @@ import com.example.racetransport.user.repository.AppUserRepository;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.Period;
+import java.util.ArrayList;
 import java.util.List;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -68,6 +70,7 @@ public class HorseService {
     public HorseResponse create(UserPrincipal actor, HorseRequest req) {
         Guard.state(actor.isCustomer(), "Chỉ khách hàng tạo hồ sơ ngựa");
         validateCountry(req.passportCountry());
+        StallRecommender.validateBody(req.heightCm(), req.weightKg());
         if (horses.existsByMicrochipNumberIgnoreCase(req.microchipNumber())) {
             throw new ConflictException("Số microchip đã tồn tại trong hệ thống");
         }
@@ -88,6 +91,7 @@ public class HorseService {
         Horse h = loadOwned(actor, id);
         Guard.state(h.getStatus() != HorseStatus.ARCHIVED, "Không thể sửa hồ sơ ngựa đã lưu trữ");
         validateCountry(req.passportCountry());
+        StallRecommender.validateBody(req.heightCm(), req.weightKg());
         if (horses.existsByMicrochipNumberIgnoreCaseAndIdNot(req.microchipNumber(), id)) {
             throw new ConflictException("Số microchip đã tồn tại trong hệ thống");
         }
@@ -112,6 +116,29 @@ public class HorseService {
     @Transactional(readOnly = true)
     public List<StallTypeResponse> stallTypes() {
         return stallTypes.findByActiveTrueOrderBySortOrderAsc().stream().map(HorseService::toStallResponse).toList();
+    }
+
+    /** Gợi ý chuồng theo chiều cao/cân nặng (cân nặng có thể bỏ trống để ước lượng). */
+    @Transactional(readOnly = true)
+    public StallRecommendationResponse recommendStall(Integer heightCm, Integer weightKg, boolean withFoal) {
+        Guard.input(heightCm != null, "Nhập chiều cao của ngựa");
+        StallRecommender.Need need = StallRecommender.need(heightCm, weightKg, withFoal);
+        List<StallType> active = stallTypes.findByActiveTrueOrderBySortOrderAsc();
+        StallType pick = StallRecommender.pick(active, need);
+        List<String> warnings = new ArrayList<>();
+        if (need.weightEstimated()) {
+            warnings.add("Chưa nhập cân nặng nên hệ thống ước lượng khoảng " + need.weightKg()
+                    + " kg theo chiều cao. Nhập cân nặng thực tế để gợi ý chính xác hơn.");
+        }
+        int widest = active.stream().mapToInt(StallType::getWidthCm).max().orElse(0);
+        if (need.requiredWidthCm() > widest) {
+            warnings.add("Kích thước ngựa vượt chuồng lớn nhất hiện có (" + widest
+                    + " cm). Vui lòng liên hệ chuyên viên vận chuyển trước khi đặt.");
+        }
+        warnings.add("Gợi ý chỉ mang tính tham khảo, chuyên viên vận chuyển sẽ xác nhận lại khi thẩm định.");
+        return new StallRecommendationResponse(pick.getId(), pick.getCode(), pick.getName(), pick.getWidthCm(),
+                pick.getSurcharge(), pick.getCurrency(), need.bodyWidthCm(), need.requiredWidthCm(), need.weightKg(),
+                need.weightEstimated(), withFoal, StallRecommender.reasons(heightCm, need), warnings);
     }
 
     // ------------------------------------------------------------- access helpers (dùng chung)
@@ -139,6 +166,7 @@ public class HorseService {
         h.setSex(req.sex());
         h.setColor(req.color());
         h.setHeightCm(req.heightCm());
+        h.setWeightKg(req.weightKg());
         h.setMicrochipNumber(req.microchipNumber().trim().toUpperCase());
         h.setPassportNumber(req.passportNumber().trim().toUpperCase());
         h.setPassportCountry(req.passportCountry());
@@ -158,7 +186,7 @@ public class HorseService {
         return new HorseResponse(h.getId(), h.getOwner().getId(), h.getOwner().getFullName(), h.getRegisteredName(),
                 h.getBreed(), h.getDateOfBirth(), age, h.getSex(), h.getColor(), h.getHeightCm(),
                 h.getMicrochipNumber(), h.getPassportNumber(), h.getPassportCountry(), h.getSpecialRequirements(),
-                h.getNotes(), h.getStatus(), h.getCreatedAt(), h.getUpdatedAt());
+                h.getNotes(), h.getStatus(), h.getCreatedAt(), h.getUpdatedAt(), h.getWeightKg());
     }
 
     public static StallTypeResponse toStallResponse(StallType s) {

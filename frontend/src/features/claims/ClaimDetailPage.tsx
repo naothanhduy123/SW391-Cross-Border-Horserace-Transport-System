@@ -32,6 +32,7 @@ function steps(c: ClaimDetail): StepItem[] {
     { label: 'Đóng hồ sơ', state: s === 'CLOSED' ? 'done' : 'upcoming' },
   ];
 }
+
 function EvidenceModal({ open, claim, onClose, onDone }: { open: boolean; claim: ClaimDetail; onClose: () => void; onDone: () => void }) {
   const [type, setType] = useState<EvidenceType>('PHOTO');
   const [notes, setNotes] = useState('');
@@ -238,4 +239,3 @@ export function ClaimDetailPage() {
     </AsyncView>
   );
 }
-

@@ -15,7 +15,7 @@ import org.springframework.data.repository.query.Param;
 
 public interface IncidentRepository extends JpaRepository<Incident, Long> {
 
-    @EntityGraph(attributePaths = {"trip", "trip.request", "trip.request.customer", "horse", "reportedBy"})
+    @EntityGraph(attributePaths = {"trip", "trip.request", "horse", "reportedBy"})
     @Query("""
             select i from Incident i
             where i.status in :statuses and i.severity in :severities
@@ -32,7 +32,7 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
     @EntityGraph(attributePaths = {"horse", "reportedBy"})
     List<Incident> findByTripIdOrderByReportedAtDesc(Long tripId);
 
-    /** Sự cố khác còn mở và có lệnh dừng, hoặc ở mức cao/nghiêm trọng chưa có quyết định. */
+    /** Sự cố mức cao/nghiêm trọng còn mở chưa có quyết định của Manager trên chuyến. */
     @Query("""
             select case when count(i) > 0 then true else false end from Incident i
             where i.trip.id = :tripId and i.id <> :excludeId
@@ -40,8 +40,8 @@ public interface IncidentRepository extends JpaRepository<Incident, Long> {
                                    com.example.racetransport.incident.entity.IncidentStatus.CLOSED)
               and (i.decision = com.example.racetransport.incident.entity.OperationalDecision.STOP
                    or (i.decision is null and i.severity in (
-                       com.example.racetransport.incident.entity.IncidentSeverity.HIGH,
-                       com.example.racetransport.incident.entity.IncidentSeverity.CRITICAL)))
+                        com.example.racetransport.incident.entity.IncidentSeverity.HIGH,
+                        com.example.racetransport.incident.entity.IncidentSeverity.CRITICAL)))
             """)
     boolean existsOtherBlocking(@Param("tripId") Long tripId, @Param("excludeId") Long excludeId);
 

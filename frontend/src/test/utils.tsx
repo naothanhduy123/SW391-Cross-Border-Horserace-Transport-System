@@ -9,9 +9,5 @@ export function makeUser(role: Role): UserSummary {
 }
 
 export function renderAt(ui: ReactElement, path = '/') {
-  return render(
-    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      {ui}
-    </MemoryRouter>,
-  );
+  return render(<MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>);
 }

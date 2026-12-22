@@ -7,17 +7,12 @@ import { DocumentReviewStatusLabels, DocumentTypeLabels } from '../../types/enum
 import type { DocumentItem } from '../../types/api';
 import { formatBytes, formatDate } from '../../utils/format';
 
-export function DocumentsTable({ state, showRequest = true, linkToDetail = true }: {
-  state: AsyncState<DocumentItem[]>;
-  showRequest?: boolean;
-  linkToDetail?: boolean;
-}) {
+export function DocumentsTable({ state, showRequest = true }: { state: AsyncState<DocumentItem[]>; showRequest?: boolean }) {
   const navigate = useNavigate();
   return (
     <DataTable<DocumentItem>
       rows={state.data} loading={state.loading} error={state.error} onRetry={state.reload} rowKey={(d) => d.id}
-      onRowClick={linkToDetail ? (d) => navigate(`/documents/${d.id}`) : undefined}
-      emptyTitle="Chưa có tài liệu" emptyIcon="bi-file-earmark"
+      onRowClick={(d) => navigate(`/documents/${d.id}`)} emptyTitle="Chưa có tài liệu" emptyIcon="bi-file-earmark"
       columns={[
         { key: 'type', header: 'Loại', sortValue: (d) => d.documentType, render: (d) => <Cell main={DocumentTypeLabels[d.documentType]} sub={d.horseName} /> },
         { key: 'file', header: 'Tệp', render: (d) => (

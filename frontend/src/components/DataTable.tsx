@@ -37,7 +37,11 @@ export function DataTable<T>({
   columns, rows, rowKey, loading, error, onRetry, onRowClick, rowClassName, toolbar, footer,
   emptyTitle = 'Không có dữ liệu', emptyDescription, emptyIcon, dense, flush, caption,
 }: DataTableProps<T>) {
-  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
+  // Mặc định: cột ngày/thời gian đầu tiên có sắp xếp, mới nhất ở trên cùng.
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(() => {
+    const c = columns.find((x) => x.sortValue && /báo lúc|nộp ngày|tải lên|thời điểm|thời gian|khởi hành|hạn thanh toán/i.test(String(x.header)));
+    return c ? { key: c.key, dir: 'desc' } : null;
+  });
 
   const sorted = useMemo(() => {
     if (!rows || !sort) return rows;

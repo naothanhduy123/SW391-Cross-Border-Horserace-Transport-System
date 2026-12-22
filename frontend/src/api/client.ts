@@ -43,8 +43,7 @@ export const UNAUTHORIZED_EVENT = 'irtms:unauthorized';
 http.interceptors.response.use(
   (res) => res,
   (error: AxiosError<ApiErrorBody>) => {
-    const token = getToken();
-    if (error.response?.status === 401 && token && error.config?.headers.get('Authorization') === `Bearer ${token}`) {
+    if (error.response?.status === 401 && getToken()) {
       setToken(null);
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }

@@ -3,7 +3,7 @@ import { openFile } from '../../api/client';
 import { complianceApi, documentApi } from '../../api/endpoints';
 import { useCurrentUser } from '../../app/AuthContext';
 import { useAction } from '../../hooks/useAction';
-import { Alert, Badge, Button, ConfirmDialog, Icon, Progress, StatusBadge } from '../../components';
+import { Badge, Button, ConfirmDialog, Icon, Progress, StatusBadge } from '../../components';
 import { ChecklistItemStatusLabels, ComplianceCategoryLabels, DocumentTypeLabels } from '../../types/enums';
 import type { Checklist, ChecklistItem } from '../../types/api';
 import { formatDate } from '../../utils/format';
@@ -52,7 +52,6 @@ export function ChecklistPanel({ checklist, canUpload, onChanged }: { checklist:
 
   return (
     <div className="ir-stack">
-      <Alert tone="info" title="Lưu ý">{checklist.disclaimer}</Alert>
       <div className="app-grid app-grid-main">
         <Progress value={s.approved} max={Math.max(s.total, 1)} tone={s.complete ? 'success' : 'primary'} label={`${s.approved}/${s.total} mục đã được duyệt`} />
         <div className="app-row">

@@ -11,7 +11,7 @@ import {
 import { refreshCounts } from '../../layouts/AppLayout';
 import { MovementTypeLabels, RequestStatusLabels, TransportModeLabels, TransportPurposeLabels } from '../../types/enums';
 import type { RequestDetail } from '../../types/api';
-import { countryName, formatDate, formatDateTime, formatMoney } from '../../utils/format';
+import { countryName, formatDate, formatDateTime } from '../../utils/format';
 import { ChecklistPanel } from '../compliance/ChecklistPanel';
 import { DocumentsTable } from '../documents/DocumentsTable';
 import { Money, RefLink } from '../common/bits';
@@ -59,9 +59,9 @@ function Actions({ r, reload }: { r: RequestDetail; reload: () => void }) {
       <ConfirmDialog open={dlg === 'info'} onClose={() => setDlg(null)} title="Yêu cầu khách hàng bổ sung thông tin" requireReason reasonLabel="Nội dung cần bổ sung"
         message="Khách hàng nhận thông báo và có thể chỉnh sửa yêu cầu." confirmLabel="Gửi yêu cầu bổ sung"
         onConfirm={(n) => done('Đã gửi yêu cầu bổ sung', () => requestApi.requestInformation(r.id, n))()} />
-      <ConfirmDialog open={dlg === 'approve'} onClose={() => setDlg(null)} title="Phê duyệt yêu cầu?" tone="success" requireReason reasonLabel="Lý do phê duyệt"
+      <ConfirmDialog open={dlg === 'approve'} onClose={() => setDlg(null)} title="Phê duyệt yêu cầu?" tone="success" allowNote reasonLabel="Ghi chú phê duyệt (không bắt buộc)"
         message="Sau khi duyệt, bạn có thể lập báo giá cuối cho khách hàng." confirmLabel="Phê duyệt"
-        onConfirm={(n) => done('Đã phê duyệt yêu cầu', () => requestApi.approve(r.id, n))()} />
+        onConfirm={(n) => done('Đã phê duyệt yêu cầu', () => requestApi.approve(r.id, n || undefined))()} />
       <ConfirmDialog open={dlg === 'reject'} onClose={() => setDlg(null)} title="Từ chối yêu cầu?" tone="error" requireReason reasonLabel="Lý do từ chối"
         message="Khách hàng sẽ nhận được lý do từ chối." confirmLabel="Từ chối"
         onConfirm={(n) => done('Đã từ chối yêu cầu', () => requestApi.reject(r.id, n))()} />
@@ -72,14 +72,14 @@ function Actions({ r, reload }: { r: RequestDetail; reload: () => void }) {
   );
 }
 
-type TabKey = 'overview' | 'compliance' | 'documents' | 'history';
+type TabKey = 'overview' | 'documents' | 'history';
 
 export function RequestDetailPage() {
   const id = Number(useParams().id);
   const user = useCurrentUser();
   const state = useAsync(() => requestApi.get(id), [id]);
   const [tab, setTab] = useState<TabKey>('overview');
-  const checklist = useAsync(() => complianceApi.checklist(id), [id, state.data?.status], tab === 'compliance');
+  const checklist = useAsync(() => complianceApi.checklist(id), [id, state.data?.status], tab === 'documents');
   const docs = useAsync(() => requestApi.documents(id), [id], tab === 'documents');
 
   return (
@@ -103,8 +103,7 @@ export function RequestDetailPage() {
           <Tabs<TabKey>
             tabs={[
               { key: 'overview', label: 'Tổng quan' },
-              { key: 'compliance', label: 'Tuân thủ', count: r.compliance.total ? r.compliance.total - r.compliance.approved : undefined, alert: r.compliance.problems > 0 },
-              { key: 'documents', label: 'Tài liệu' },
+              { key: 'documents', label: 'Danh sách tài liệu', count: r.compliance.total ? r.compliance.total - r.compliance.approved : undefined, alert: r.compliance.problems > 0 },
               { key: 'history', label: 'Lịch sử trạng thái', count: r.history.length },
             ]}
             active={tab}
@@ -152,7 +151,7 @@ export function RequestDetailPage() {
                     {r.compliance.missing > 0 && <Badge tone="warning">Thiếu {r.compliance.missing}</Badge>}
                     {r.compliance.pending > 0 && <Badge tone="info">Chờ duyệt {r.compliance.pending}</Badge>}
                     {r.compliance.problems > 0 && <Badge tone="error">Có vấn đề {r.compliance.problems}</Badge>}
-                    <Button size="sm" variant="ghost" onClick={() => setTab('compliance')}>Mở checklist</Button>
+                    <Button size="sm" variant="ghost" onClick={() => setTab('documents')}>Mở checklist</Button>
                   </div>
                 </Card>
                 <Card title="Chi phí" icon="bi-receipt">
@@ -192,16 +191,15 @@ export function RequestDetailPage() {
             </div>
           )}
 
-          {tab === 'compliance' && (
-            <Card>
-              <AsyncView state={checklist}>
-                {(c) => <ChecklistPanel checklist={c} canUpload={user.role === 'CUSTOMER'} onChanged={() => { checklist.reload(); state.reload(); }} />}
-              </AsyncView>
-            </Card>
-          )}
-
           {tab === 'documents' && (
-            <DocumentsTable state={docs} showRequest={false} linkToDetail={false} />
+            <>
+              <Card>
+                <AsyncView state={checklist}>
+                  {(c) => <ChecklistPanel checklist={c} canUpload={user.role === 'CUSTOMER'} onChanged={() => { checklist.reload(); state.reload(); docs.reload(); state.reload(); }} />}
+                </AsyncView>
+              </Card>
+              <DocumentsTable state={docs} showRequest={false} />
+            </>
           )}
 
           {tab === 'history' && (
@@ -216,7 +214,6 @@ export function RequestDetailPage() {
               }))} />
             </Card>
           )}
-          <p className="app-text-xs ir-muted" style={{ margin: 0 }}>Tổng cộng giá trị khai báo chỉ để tham chiếu bảo hiểm/hải quan: {formatMoney(r.declaredValueTotal, r.currency)}. Giá vận chuyển do báo giá quyết định.</p>
         </>
       )}
     </AsyncView>

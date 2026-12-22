@@ -41,6 +41,10 @@ public class Horse {
     @Column(name = "height_cm")
     private Integer heightCm;
 
+    /** Cân nặng (kg), dùng gợi ý kích thước chuồng. Có thể null với hồ sơ cũ. */
+    @Column(name = "weight_kg")
+    private Integer weightKg;
+
     @Column(name = "microchip_number", nullable = false, unique = true, length = 30)
     private String microchipNumber;
 
@@ -104,6 +108,9 @@ public class Horse {
 
     public Integer getHeightCm() { return heightCm; }
     public void setHeightCm(Integer heightCm) { this.heightCm = heightCm; }
+
+    public Integer getWeightKg() { return weightKg; }
+    public void setWeightKg(Integer weightKg) { this.weightKg = weightKg; }
 
     public String getMicrochipNumber() { return microchipNumber; }
     public void setMicrochipNumber(String microchipNumber) { this.microchipNumber = microchipNumber; }

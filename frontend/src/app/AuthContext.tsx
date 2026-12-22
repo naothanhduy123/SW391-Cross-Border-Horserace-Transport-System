@@ -28,18 +28,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refresh = useCallback(async () => {
-    const token = getToken();
-    if (!token) {
+    if (!getToken()) {
       setUser(null);
       return;
     }
     try {
-      const currentUser = await authApi.me();
-      if (getToken() === token) setUser(currentUser);
+      setUser(await authApi.me());
     } catch {
-      if (getToken() === token) logout();
+      setToken(null);
+      setUser(null);
     }
-  }, [logout]);
+  }, []);
 
   useEffect(() => {
     if (getToken()) refresh().finally(() => setInitializing(false));
