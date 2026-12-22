@@ -2,30 +2,22 @@
 
 Monorepo: `backend/` (Java 21, Spring Boot 3.5), `frontend/` (React + TypeScript + Vite), `database/` (script SQL Server), `docs/`.
 
-## Nhóm phát triển
-
-| Nhóm | Thành viên | Phạm vi |
-|---|---|---|
-| Frontend | Hàn Thành Long, Hồ Thành Đạt | `frontend/` |
-| Backend | Trần Vũ Gia Bảo, Trần Bình Hoàng Đại, Não Quảng Thành Duy | `backend/`, `database/` |
-
-Quy trình nhánh và Pull Request: `docs/GIT_WORKFLOW.md`. Phân công chi tiết: `docs/TEAM_MODULES.md`.
-
 ## Yêu cầu môi trường
 - JDK 21, Maven 3.9+
 - Node.js ≥ 20.19, npm
 - SQL Server 2019+ (có `sqlcmd`)
 
 ## 1. Cấu hình
-
-Cả nhóm dùng chung một bộ cấu hình dev cho database cục bộ. Xem hướng dẫn từng bước ở `docs/DEV_SETUP.md`.
-```powershell
-Copy-Item backend/.env.example backend/.env   # không cần sửa gì; .env không bao giờ được commit
+```bash
+cp .env .env            # tham khảo; backend đọc biến môi trường
+cp backend/.env backend/.env   # Spring không tự đọc .env: nạp vào shell (set -a; source backend/.env; set +a)
 ```
+Đặt tối thiểu: `DB_URL`/`DB_USERNAME`/`DB_PASSWORD` và **`JWT_SECRET`** (chuỗi ngẫu nhiên ≥ 32 ký tự). Không commit file `.env`.
+Ví dụ sinh secret: `openssl rand -base64 48`.
 
 ## 2. Tạo cơ sở dữ liệu
 ```bash
-sqlcmd -S localhost -U sa -P '<sa-password>' -C -v APP_PASSWORD='Irtms@Dev2026' -i database/horse-transport-database.sql
+sqlcmd -S localhost -U sa -P '<sa-password>' -v APP_PASSWORD='<mat-khau-irtms_app>' -i database/horse-transport-database.sql
 ```
 Tạo DB, collation `Vietnamese_100_CI_AS` và login `irtms_app`. Bảng được tạo bởi **Flyway** khi backend khởi động (`backend/src/main/resources/db/migration`). Xoá sạch dữ liệu dev: `database/reset-database.sql`.
 
@@ -78,7 +70,7 @@ cd frontend && npm test && npm run build
 - *Trình duyệt lỗi CORS*: đặt `CORS_ALLOWED_ORIGINS` đúng origin frontend.
 
 ## 9. Tài liệu
-`docs/ARCHITECTURE.md`, `API_CONTRACT.md`, `DATABASE.md`, `BUSINESS_WORKFLOWS.md`, `ASSUMPTIONS.md`, `TEST_PLAN.md`, `TEAM_MODULES.md`, `GIT_WORKFLOW.md`, `DEV_SETUP.md`.
+`docs/ARCHITECTURE.md`, `API_CONTRACT.md`, `DATABASE.md`, `BUSINESS_WORKFLOWS.md`, `ASSUMPTIONS.md`, `TEST_PLAN.md`, `TEAM_MODULES.md`.
 
 ## 10. Trạng thái kiểm chứng (trung thực)
 Frontend đã build và chạy 48 test thật. Backend **chưa** được `mvn test`/khởi động trên SQL Server thật trong môi trường tạo mã (không có Maven); xem `docs/TEST_PLAN.md`. Hãy chạy §3 và §6 trên máy của bạn và báo lỗi nếu có.
