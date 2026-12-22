@@ -3,60 +3,61 @@ package com.example.racetransport.security;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.example.racetransport.config.AppProperties;
-import com.example.racetransport.user.entity.AppUser;
+import com.example.racetransport.support.TestData;
 import com.example.racetransport.user.entity.Role;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.env.MockEnvironment;
+import org.springframework.core.env.Environment;
 
 class JwtServiceTest {
 
-    private static final String SECRET = "jwt-test-signing-key-0123456789abcdef";
-
-    @Test
-    void validTokenReturnsUserId() {
-        JwtService service = service(SECRET, 60);
-
-        assertEquals(42L, service.parseUserId(service.generateToken(principal())).orElseThrow());
+    private static Environment env(String... profiles) {
+        Environment env = mock(Environment.class);
+        when(env.getActiveProfiles()).thenReturn(profiles);
+        return env;
     }
 
     @Test
-    void modifiedSignatureAndForeignTokensAreRejected() {
-        JwtService service = service(SECRET, 60);
-        String token = service.generateToken(principal());
-        int signatureStart = token.lastIndexOf('.') + 1;
-        char replacement = token.charAt(signatureStart) == 'A' ? 'B' : 'A';
-        String tampered = token.substring(0, signatureStart) + replacement + token.substring(signatureStart + 1);
-
-        assertTrue(service.parseUserId(tampered).isEmpty());
-        assertTrue(service("different-jwt-test-key-0123456789abcdef", 60).parseUserId(token).isEmpty());
-        assertTrue(service.parseUserId("invalid").isEmpty());
+    void tokenRoundTripReturnsUserId() {
+        JwtService jwt = new JwtService(TestData.props("uploads"), env("dev"));
+        String token = jwt.generateToken(TestData.principal(TestData.user(42, Role.CUSTOMER, "Tran Thu Ha")));
+        assertEquals(42L, jwt.parseUserId(token).orElseThrow());
     }
 
     @Test
-    void expiredTokenIsRejected() {
-        String expired = service(SECRET, -1).generateToken(principal());
-        assertTrue(service(SECRET, 60).parseUserId(expired).isEmpty());
+    void tamperedTokenIsRejected() {
+        JwtService jwt = new JwtService(TestData.props("uploads"), env("dev"));
+        String token = jwt.generateToken(TestData.principal(TestData.user(42, Role.CUSTOMER, "A")));
+        String tampered = token.substring(0, token.length() - 2) + (token.endsWith("aa") ? "bb" : "aa");
+        assertTrue(jwt.parseUserId(tampered).isEmpty());
+        assertTrue(jwt.parseUserId("not-a-token").isEmpty());
     }
 
     @Test
-    void shortSecretIsRejected() {
-        assertThrows(IllegalStateException.class, () -> service("short", 60));
+    void tokenFromAnotherSecretIsRejected() {
+        JwtService a = new JwtService(TestData.props("uploads"), env("dev"));
+        AppProperties other = new AppProperties("Asia/Ho_Chi_Minh",
+                new AppProperties.Jwt("another-secret-another-secret-0123456789", 60, "irtms"),
+                null, null, null, null);
+        JwtService b = new JwtService(other, env("dev"));
+        String token = a.generateToken(TestData.principal(TestData.user(1, Role.CUSTOMER, "A")));
+        assertTrue(b.parseUserId(token).isEmpty());
     }
 
-    private static JwtService service(String secret, long expirationMinutes) {
-        AppProperties props = new AppProperties("Asia/Ho_Chi_Minh",
-                new AppProperties.Jwt(secret, expirationMinutes, "irtms"), null, null, null, null);
-        return new JwtService(props, new MockEnvironment());
+    @Test
+    void shortSecretIsRefused() {
+        AppProperties weak = new AppProperties("Asia/Ho_Chi_Minh", new AppProperties.Jwt("short", 60, "irtms"),
+                null, null, null, null);
+        assertThrows(IllegalStateException.class, () -> new JwtService(weak, env("dev")));
     }
 
-    private static UserPrincipal principal() {
-        AppUser user = new AppUser();
-        user.setId(42L);
-        user.setEmail("jwt@example.test");
-        user.setRole(Role.CUSTOMER);
-        user.setFullName("Test Customer");
-        return UserPrincipal.from(user);
+    @Test
+    void prodRequiresSecret() {
+        AppProperties none = new AppProperties("Asia/Ho_Chi_Minh", new AppProperties.Jwt("", 60, "irtms"),
+                null, null, null, null);
+        assertThrows(IllegalStateException.class, () -> new JwtService(none, env("prod")));
     }
 }

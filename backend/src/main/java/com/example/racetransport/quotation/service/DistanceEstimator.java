@@ -1,6 +1,7 @@
 package com.example.racetransport.quotation.service;
 
-import org.springframework.jdbc.core.simple.JdbcClient;
+import com.example.racetransport.route.entity.RouteStatus;
+import com.example.racetransport.route.repository.RouteRepository;
 import com.example.racetransport.transportationrequest.entity.TransportMode;
 import com.example.racetransport.transportationrequest.entity.TransportationRequest;
 import java.math.BigDecimal;
@@ -21,24 +22,18 @@ public class DistanceEstimator {
             Map.entry("VN-MY", 1900), Map.entry("VN-SG", 2100), Map.entry("TH-MY", 1200), Map.entry("TH-SG", 1450),
             Map.entry("MY-SG", 350), Map.entry("TH-KH", 650), Map.entry("TH-TH", 400), Map.entry("SG-SG", 50));
 
-    private final JdbcClient routes;
+    private final RouteRepository routes;
 
-    public DistanceEstimator(JdbcClient routes) {
+    public DistanceEstimator(RouteRepository routes) {
         this.routes = routes;
     }
 
     public BigDecimal estimateKm(TransportationRequest r) {
         TransportMode mode = r.getTransportMode();
-        var route = routes.sql("""
-                select top 1 estimated_distance_km from route
-                where origin_country = ? and destination_country = ? and transport_mode = ?
-                  and status = 'ACTIVE' and estimated_distance_km > 0
-                order by id
-                """)
-                .params(r.getOriginCountry(), r.getDestinationCountry(), mode.name())
-                .query(BigDecimal.class).optional();
-        if (route.isPresent()) {
-            return route.get();
+        var route = routes.findFirstByOriginCountryAndDestinationCountryAndTransportModeAndStatusOrderByIdAsc(
+                r.getOriginCountry(), r.getDestinationCountry(), mode, RouteStatus.ACTIVE);
+        if (route.isPresent() && route.get().getEstimatedDistanceKm() != null) {
+            return route.get().getEstimatedDistanceKm();
         }
         Integer km = DEMO_KM.get(r.getOriginCountry() + "-" + r.getDestinationCountry());
         if (km == null) {

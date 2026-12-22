@@ -25,13 +25,12 @@ public final class RequestDtos {
 
     private RequestDtos() { }
 
-    public record DecisionRequest(@Size(max = 1000) String note) { }
-
+    /** Ngựa trong yêu cầu: chọn loại chuồng và khai báo giá trị (tham chiếu bảo hiểm/hải quan). */
     public record RequestHorseInput(
             @NotNull Long horseId,
             @NotNull Long stallTypeId,
             @NotNull @DecimalMin(value = "0.01", message = "Giá trị khai báo phải lớn hơn 0")
-            @DecimalMax("100000000") @Digits(integer = 16, fraction = 2) BigDecimal declaredValue,
+            @DecimalMax(value = "100000000") @Digits(integer = 16, fraction = 2) BigDecimal declaredValue,
             @Size(max = 500) String notes) { }
 
     public record RequestUpsert(
@@ -47,8 +46,10 @@ public final class RequestDtos {
             @Pattern(regexp = "USD|VND|EUR|SGD|THB", message = "Tiền tệ không được hỗ trợ") String currency,
             @Size(max = 1000) String specialRequirements,
             @Size(max = 1000) String notes,
-            @NotEmpty(message = "Cần chọn ít nhất một ngựa") @Size(max = 12)
-            List<@NotNull @Valid RequestHorseInput> horses) { }
+            @NotEmpty(message = "Cần chọn ít nhất một ngựa") @Size(max = 12) List<@Valid RequestHorseInput> horses) { }
+
+    /** Ghi chú quyết định. Bắt buộc với reject / request-information (kiểm tra ở service). */
+    public record DecisionRequest(@Size(max = 1000) String note) { }
 
     public record RequestHorseResponse(Long id, Long horseId, String horseName, String microchipNumber,
                                        String passportNumber, String breed, Long stallTypeId, String stallTypeCode,
@@ -82,8 +83,13 @@ public final class RequestDtos {
                                 BigDecimal declaredValueTotal, String currency, String specialRequirements,
                                 String notes, RequestStatus status, String lastDecisionNote,
                                 LocalDateTime createdAt, LocalDateTime submittedAt, LocalDateTime approvedAt,
-                                LocalDateTime completedAt, List<RequestHorseResponse> horses,
-                                List<StatusHistoryResponse> history, ComplianceSummary compliance,
-                                QuoteRef estimate, QuoteRef latestQuote, Long invoiceId, List<TripRef> trips,
+                                LocalDateTime completedAt,
+                                List<RequestHorseResponse> horses,
+                                List<StatusHistoryResponse> history,
+                                ComplianceSummary compliance,
+                                QuoteRef estimate,
+                                QuoteRef latestQuote,
+                                Long invoiceId,
+                                List<TripRef> trips,
                                 List<String> allowedActions) { }
 }

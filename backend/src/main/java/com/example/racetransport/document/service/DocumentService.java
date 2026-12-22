@@ -105,7 +105,6 @@ public class DocumentService {
             request = requestAccess.loadVisible(actor, requestId);
             Guard.state(!actor.isCustomer() || requestAccess.isOwner(actor, request),
                     "Bạn không sở hữu yêu cầu này");
-            Guard.state(!Boolean.TRUE.equals(request.getArchived()), "Yêu cầu đã được lưu trữ");
             Guard.state(UPLOADABLE.contains(request.getStatus()), "Yêu cầu đã kết thúc, không thể tải thêm tài liệu");
         }
         Horse horse = null;
