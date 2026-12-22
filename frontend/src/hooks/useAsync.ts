@@ -13,9 +13,9 @@ export interface AsyncState<T> {
  * Tải dữ liệu bất đồng bộ theo dependency; bỏ qua kết quả cũ khi dependency đổi (tránh race condition).
  * Truyền `enabled=false` để tạm không tải.
  */
-export function useAsync<T>(fn: () => Promise<T>, deps: DependencyList, enabled = true, initialData?: T): AsyncState<T> {
-  const [data, setData] = useState<T | undefined>(initialData);
-  const [loading, setLoading] = useState<boolean>(enabled && initialData === undefined);
+export function useAsync<T>(fn: () => Promise<T>, deps: DependencyList, enabled = true): AsyncState<T> {
+  const [data, setData] = useState<T | undefined>(undefined);
+  const [loading, setLoading] = useState<boolean>(enabled);
   const [error, setError] = useState<string | undefined>(undefined);
   const [tick, setTick] = useState(0);
   const seq = useRef(0);

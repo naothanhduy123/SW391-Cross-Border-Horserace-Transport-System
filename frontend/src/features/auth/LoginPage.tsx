@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/AuthContext';
-import { toAppError } from '../../api/client';
+import { toAppError, setToken } from '../../api/client';
+import { authApi } from '../../api/endpoints';
+import { GOOGLE_CLIENT_ID, GoogleSignInButton } from './GoogleSignInButton';
 import { Alert, Button, PasswordField, TextField } from '../../components';
 import { EMAIL_RE } from '../common/validation';
 
@@ -15,7 +17,7 @@ const DEMO_ACCOUNTS = [
 ];
 
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, refresh } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from ?? '/dashboard';
@@ -24,6 +26,22 @@ export function LoginPage() {
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [formError, setFormError] = useState<string>();
   const [busy, setBusy] = useState(false);
+
+  const googleLogin = useCallback(
+    async (credential: string) => {
+      setFormError(undefined);
+      try {
+        const res = await authApi.googleLogin(credential);
+        setToken(res.accessToken);
+        await refresh();
+        navigate(from, { replace: true });
+      } catch (err) {
+        setFormError(toAppError(err).message);
+      }
+    },
+    [refresh, navigate, from],
+  );
+  const onGoogleError = useCallback((msg: string) => setFormError(msg), []);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -61,6 +79,12 @@ export function LoginPage() {
       <Button type="submit" size="lg" block loading={busy}>
         Đăng nhập
       </Button>
+      {GOOGLE_CLIENT_ID && (
+        <>
+          <div className="app-text-xs ir-muted" style={{ textAlign: 'center' }}>hoặc</div>
+          <GoogleSignInButton onCredential={googleLogin} onError={onGoogleError} />
+        </>
+      )}
       <p className="app-text-sm" style={{ margin: 0, textAlign: 'center' }}>
         Chưa có tài khoản? <Link to="/register">Đăng ký tài khoản khách hàng</Link>
       </p>
