@@ -44,3 +44,9 @@ Các nút liên quan, nếu có, hiển thị rõ là ngoài phạm vi.
 - Thêm 22 nhân sự `DRIVER_ESCORT`: 10 tài xế, 9–10 người áp tải, 3 trưởng đoàn; email `driverN@` / `escortN@` / `leaderN@gmail.com`, mật khẩu demo giống tài khoản khác.
 - Khoảng cách/thời gian là **ước tính** (haversine, bộ ×1,25) và điểm dừng/cơ sở kiểm dịch chỉ minh họa — không phải lịch bay hay quy định kiểm dịch thật.
 - Với DB đã có dữ liệu: chỉ cần chạy lại backend profile `dev`; bước bổ sung tự bỏ qua mã tuyến/email đã tồn tại.
+
+
+## Gợi ý kích thước chuồng & thanh toán QR demo
+* **Công thức gợi ý chuồng (ước lượng, không phải chuẩn ngành):** bề ngang thân = 0,20 × chiều cao (cm) + 0,035 × cân nặng (kg); chiều rộng chuồng tối thiểu = làm tròn lên (bề ngang thân × 1,35); chọn chuồng hẹp nhất còn hoạt động có chiều rộng ≥ mức tối thiểu. Ngựa cái kèm con luôn được gợi ý chuồng rộng nhất. Thiếu cân nặng thì ước lượng 115 × (cao/100)³ kg.
+* **Validate:** chiều cao 100–220 cm, cân nặng 150–1200 kg, chỉ số cân nặng/(cao/100)³ phải trong 70–190 (loại các cặp số vô lý). Khi gửi yêu cầu, hệ thống từ chối chuồng quá hẹp so với ngựa (chỉ áp dụng khi ngựa có đủ chiều cao và cân nặng; ngựa cũ chưa có cân nặng được bỏ qua).
+* **QR thanh toán demo:** dùng mã VietQR động của tài khoản demo (ACB, số tài khoản nằm trong `frontend/src/features/payments/vietQr.ts` và ảnh `public/demo-bank-qr.jpg`). Số tiền chuyển thật cố định `DEMO_TRANSFER_VND` = 2.000 VND (đổi thành 1.000 nếu muốn); hoá đơn vẫn tính bằng USD. Hệ thống không đối soát tự động với ngân hàng, khách bấm "Tôi đã quét & chuyển khoản" để xác nhận.

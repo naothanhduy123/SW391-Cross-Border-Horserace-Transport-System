@@ -94,6 +94,7 @@ Cột *Quyền* liệt kê role được gọi. "Đã đăng nhập" nghĩa là 
 |---|---|---|---|
 | `GET` | `/api/reference/countries` | Công khai | Danh mục quốc gia |
 | `GET` | `/api/reference/stall-types` | Công khai | Danh mục loại chuồng |
+| `GET` | `/api/reference/stall-recommendation?heightCm=&weightKg=&withFoal=` | Công khai | Gợi ý loại chuồng theo chiều cao (100–220 cm) và cân nặng (150–1200 kg); trả về chuồng khuyến nghị, bề ngang thân, chiều rộng tối thiểu, lý do và cảnh báo. Dữ liệu ngựa có thêm trường `weightKg` (migration `V5__horse_weight.sql`) |
 
 ### Ngựa
 
