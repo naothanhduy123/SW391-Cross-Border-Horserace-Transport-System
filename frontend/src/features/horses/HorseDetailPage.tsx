@@ -61,14 +61,15 @@ function HealthHistory({ horseId }: { horseId: number }) {
 }
 
 function HorseDocuments({ horseId }: { horseId: number }) {
+  const navigate = useNavigate();
   const state = useAsync(() => horseApi.documents(horseId), [horseId]);
   return (
     <DataTable<DocumentItem>
       rows={state.data} loading={state.loading} error={state.error} onRetry={state.reload} rowKey={(d) => d.id}
-      emptyTitle="Chưa có tài liệu gắn với ngựa này" emptyIcon="bi-file-earmark"
+      onRowClick={(d) => navigate(`/documents/${d.id}`)} emptyTitle="Chưa có tài liệu gắn với ngựa này" emptyIcon="bi-file-earmark"
       columns={[
         { key: 'type', header: 'Loại tài liệu', render: (d) => DocumentTypeLabels[d.documentType] },
-        { key: 'file', header: 'Tệp', render: (d) => <button type="button" className="ir-link" style={{ border: 0, background: 'none', padding: 0 }} onClick={() => void openFile(documentApi.filePath(d.id))}>{d.fileName}</button> },
+        { key: 'file', header: 'Tệp', render: (d) => <button type="button" className="ir-link" style={{ border: 0, background: 'none', padding: 0 }} onClick={(e) => { e.stopPropagation(); void openFile(documentApi.filePath(d.id)); }}>{d.fileName}</button> },
         { key: 'req', header: 'Yêu cầu', render: (d) => d.requestNumber ?? '—' },
         { key: 'exp', header: 'Hết hạn', render: (d) => formatDate(d.expiryDate) },
         { key: 'st', header: 'Trạng thái', render: (d) => <StatusBadge status={d.reviewStatus} /> },
@@ -115,6 +116,7 @@ export function HorseDetailPage() {
                   { label: 'Giới tính', value: h.sex && HorseSexLabels[h.sex] },
                   { label: 'Màu lông', value: h.color },
                   { label: 'Chiều cao', value: h.heightCm ? `${h.heightCm} cm` : undefined },
+                  { label: 'Cân nặng', value: h.weightKg ? `${h.weightKg} kg` : undefined },
                   { label: 'Microchip', value: <span className="ir-mono">{h.microchipNumber}</span> },
                   { label: 'Hộ chiếu', value: `${h.passportNumber} (${countryName(h.passportCountry)})` },
                   { label: 'Yêu cầu đặc biệt', value: h.specialRequirements, span: true },

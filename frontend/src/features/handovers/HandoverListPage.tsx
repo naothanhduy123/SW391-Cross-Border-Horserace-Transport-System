@@ -23,7 +23,7 @@ export function HandoverListPage() {
     <>
       <PageHeader title="Bàn giao" subtitle="Biên bản bàn giao ngựa tại điểm đến." />
       <Tabs tabs={GROUPS.map((g) => ({ key: g.key, label: g.label }))} active={tab} onChange={setTab} />
-      <DataTable<Handover> rows={state.loading ? undefined : state.data?.filter((h) => !statuses.length || statuses.includes(h.status))} loading={state.loading} error={state.error} onRetry={state.reload} rowKey={(h) => h.id} onRowClick={(h) => navigate(`/handovers/${h.id}`)}
+      <DataTable<Handover> rows={state.data} loading={state.loading} error={state.error} onRetry={state.reload} rowKey={(h) => h.id} onRowClick={(h) => navigate(`/handovers/${h.id}`)}
         rowClassName={(h) => (h.status === 'DISPUTED' ? 'row-error' : undefined)} emptyTitle="Chưa có biên bản bàn giao" emptyIcon="bi-box-seam"
         columns={[
           { key: 'n', header: 'Biên bản', sortValue: (h) => h.handoverNumber, render: (h) => <Cell mono main={h.handoverNumber} sub={h.tripNumber} /> },

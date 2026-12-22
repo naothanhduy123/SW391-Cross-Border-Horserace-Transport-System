@@ -10,7 +10,8 @@ import { InvoiceStatusLabels, PaymentMethodLabels, PaymentMethodValues, type Pay
 import type { Invoice, PaymentItem } from '../../types/api';
 import { formatDate, formatDateTime } from '../../utils/format';
 import { Money, RefLink } from '../common/bits';
-import { QrPaymentPanel } from './QrPaymentPanel';
+import { BankQrPanel } from './BankQrPanel';
+import { DEMO_TRANSFER_VND, formatVnd } from './vietQr';
 
 function PayModal({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void; onDone: () => void }) {
   const { run, busy } = useAction();
@@ -20,6 +21,7 @@ function PayModal({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void;
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [result, setResult] = useState<PaymentItem | null>(null);
   const [qrExpired, setQrExpired] = useState(false);
+  const [qrMemo, setQrMemo] = useState('');
   const isQr = method === 'SIMULATED_BANK_TRANSFER';
 
   const submit = async () => {
@@ -31,7 +33,7 @@ function PayModal({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void;
     if (errs.amount || errs.last4) return;
     if (isQr && qrExpired) { setErrors({ amount: 'Mã QR đã hết hạn, hãy tạo mã mới' }); return; }
     // Thất bại mô phỏng trả HTTP 200 với status FAILED – không phải lỗi mạng.
-    const p = await run(() => paymentApi.simulate({ invoiceId: inv.id, amount: amount as number, method, cardLast4: method === 'SIMULATED_CARD' ? last4 : undefined }));
+    const p = await run(() => paymentApi.simulate({ invoiceId: inv.id, amount: amount as number, method, cardLast4: method === 'SIMULATED_CARD' ? last4 : undefined, note: isQr ? `Demo VietQR: chuyển thật ${formatVnd(DEMO_TRANSFER_VND)}, nội dung ${qrMemo}` : undefined }));
     setResult(p);
     refreshCounts();
     onDone();
@@ -60,7 +62,7 @@ function PayModal({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void;
         {method === 'SIMULATED_CARD' && <TextField label="4 số cuối thẻ" value={last4} onChange={(v) => setLast4(v.replace(/\D/g, '').slice(0, 4))} error={errors.last4} inputMode="numeric" maxLength={4} />}
         <NumberField label="Số tiền thanh toán" value={amount} onChange={setAmount} suffix={inv.currency} error={errors.amount} min={0} step="0.01"
           help={inv.paidAmount === 0 ? `Đặt cọc tối thiểu ${inv.depositPercent}% = ${inv.depositAmount.toFixed(2)} ${inv.currency}` : `Còn lại ${inv.outstandingAmount.toFixed(2)} ${inv.currency}`} />
-        {isQr && <QrPaymentPanel invoiceNumber={inv.invoiceNumber} amount={amount} currency={inv.currency} onExpiredChange={setQrExpired} />}
+        {isQr && <BankQrPanel invoiceNumber={inv.invoiceNumber} amount={amount} currency={inv.currency} onExpiredChange={setQrExpired} onMemoChange={setQrMemo} />}
         <div className="app-row">
           <Button size="sm" variant="outline" onClick={() => setAmount(inv.minimumNextPayment)}>Số tối thiểu</Button>
           <Button size="sm" variant="outline" onClick={() => setAmount(inv.outstandingAmount)}>Thanh toán toàn bộ</Button>
@@ -69,6 +71,7 @@ function PayModal({ inv, onClose, onDone }: { inv: Invoice; onClose: () => void;
     </Modal>
   );
 }
+
 export function InvoiceDetailPage() {
   const id = Number(useParams().id);
   const user = useCurrentUser();
@@ -118,4 +121,3 @@ export function InvoiceDetailPage() {
     </AsyncView>
   );
 }
-

@@ -11,17 +11,22 @@ import type { StepItem, TimelineEntry } from '../../components';
 import { useCurrentUser } from '../../app/AuthContext';
 import { refreshCounts } from '../../layouts/AppLayout';
 import {
-  HorseConditionLabels, StaffRoleLabels, TransportModeLabels, TripStatusLabels, VehicleTypeLabels, HandoverStatusLabels,
+  HorseBehaviorLabels, HorseConditionLabels, IntakeLevelLabels, MovementConditionLabels, ObservationSeverityLabels,
+  StaffRoleLabels, StressLevelLabels, TransportModeLabels, TripStatusLabels, VehicleTypeLabels, HandoverStatusLabels,
+  IncidentSeverityLabels,
 } from '../../types/enums';
 import type { TripDetail } from '../../types/api';
 import { formatDateTime, minutesToText } from '../../utils/format';
 import { TrackingPanel } from '../tracking/TrackingPanel';
+import { ArrivalCheckModal, ObservationModal, PreCheckModal } from '../health-observations/HealthForms';
+import { AttachmentList } from '../common/Attachments';
 import { RefLink } from '../common/bits';
 import { AssignStaffModal, AssignVehicleModal, CheckpointModal, EditPlanModal, StatusModal } from './TripModals';
+import { IncidentReportModal } from '../incidents/IncidentReportModal';
 import { HandoverFormModal } from '../handovers/HandoverFormModal';
 
-type TabKey = 'overview' | 'tracking' | 'handover' | 'timeline';
-type Dlg = 'vehicle' | 'staff' | 'plan' | 'cancel' | 'start' | 'checkpoint' | 'status' | 'handover' | null;
+type TabKey = 'overview' | 'tracking' | 'health' | 'incidents' | 'handover' | 'timeline';
+type Dlg = 'vehicle' | 'staff' | 'plan' | 'cancel' | 'start' | 'checkpoint' | 'status' | 'pre' | 'obs' | 'arrival' | 'incident' | 'handover' | null;
 
 const FLOW: { key: string; label: string; match: string[] }[] = [
   { key: 'prep', label: 'Chuẩn bị', match: ['SCHEDULED', 'PREPARING', 'READY_FOR_DEPARTURE'] },
@@ -68,10 +73,15 @@ export function TripDetailPage() {
                   {has('EDIT_PLAN') && <Button variant="outline" icon="bi-pencil" onClick={() => setDlg('plan')}>Sửa kế hoạch</Button>}
                   {has('ASSIGN_VEHICLE') && <Button variant="outline" icon="bi-truck" onClick={() => setDlg('vehicle')}>{t.vehicle ? 'Đổi xe' : 'Gán xe'}</Button>}
                   {has('ASSIGN_STAFF') && <Button variant="outline" icon="bi-person-plus" onClick={() => setDlg('staff')}>Phân công nhân sự</Button>}
+                  {has('PRE_CHECK') && <Button variant="outline" icon="bi-clipboard2-check" onClick={() => setDlg('pre')}>Kiểm tra trước chuyến</Button>}
                   {has('START') && <Button icon="bi-play-fill" onClick={() => setDlg('start')}>Bắt đầu chuyến</Button>}
                   {has('CHECKPOINT') && <Button icon="bi-geo-alt" onClick={() => setDlg('checkpoint')}>Cập nhật hành trình</Button>}
                   {has('UPDATE_STATUS') && t.nextStatuses.length > 0 && <Button variant="outline" icon="bi-arrow-repeat" onClick={() => setDlg('status')}>Đổi trạng thái</Button>}
+                  {has('HEALTH_OBSERVATION') && <Button variant="outline" icon="bi-heart-pulse" onClick={() => setDlg('obs')}>Quan sát sức khỏe</Button>}
+                  {has('ARRIVAL_CHECK') && <Button variant="outline" icon="bi-flag" onClick={() => setDlg('arrival')}>Kiểm tra khi đến</Button>}
                   {has('HANDOVER') && <Button variant="success" icon="bi-box-arrow-in-down" onClick={() => setDlg('handover')}>Lập biên bản bàn giao</Button>}
+                  {has('REPORT_INCIDENT') && <Button variant="danger-outline" icon="bi-exclamation-triangle" onClick={() => setDlg('incident')}>Báo sự cố</Button>}
+                  {has('DECIDE_INCIDENT') && t.incidents.length > 0 && <Button variant="danger" icon="bi-shield-exclamation" onClick={() => { const open = t.incidents.find((i) => i.status !== 'CLOSED' && i.status !== 'RESOLVED') ?? t.incidents[0]; navigate(`/incidents/${open.id}`); }}>Xử lý sự cố</Button>}
                   {has('CANCEL') && <Button variant="danger-outline" icon="bi-slash-circle" onClick={() => setDlg('cancel')}>Hủy chuyến</Button>}
                   {user.role === 'LOGISTICS_MANAGER' && (t.status === 'DELIVERED' || t.status === 'CANCELLED') && <Button variant="danger-outline" icon="bi-trash" onClick={() => setRemoveOpen(true)}>Xóa chuyến</Button>}
                 </>
@@ -87,6 +97,8 @@ export function TripDetailPage() {
               tabs={[
                 { key: 'overview', label: 'Tổng quan' },
                 { key: 'tracking', label: 'Theo dõi' },
+                { key: 'health', label: 'Sức khỏe' },
+                { key: 'incidents', label: 'Sự cố', count: t.incidents.length || undefined, alert: t.operationBlocked },
                 { key: 'handover', label: 'Bàn giao' },
                 { key: 'timeline', label: 'Dòng thời gian' },
               ]}
@@ -95,6 +107,19 @@ export function TripDetailPage() {
             />
             {tab === 'overview' && <Overview t={t} hideStaffNote={user.role === 'CUSTOMER'} />}
             {tab === 'tracking' && <TrackingPanel tripId={t.id} version={version} />}
+            {tab === 'health' && <HealthTab t={t} version={version} />}
+            {tab === 'incidents' && (
+              <Card title="Sự cố của chuyến" icon="bi-exclamation-triangle" flush>
+                <DataTable flush rows={t.incidents} rowKey={(i) => i.id} emptyTitle="Chưa có sự cố" emptyIcon="bi-shield-check"
+                  columns={[
+                    { key: 'n', header: 'Mã', render: (i) => <RefLink to={`/incidents/${i.id}`}>{i.incidentNumber}</RefLink> },
+                    { key: 't', header: 'Tiêu đề', render: (i) => i.title },
+                    { key: 's', header: 'Mức độ', render: (i) => <StatusBadge status={i.severity} labels={IncidentSeverityLabels} /> },
+                    { key: 'st', header: 'Trạng thái', render: (i) => <StatusBadge status={i.status} /> },
+                    { key: 'r', header: 'Báo lúc', render: (i) => formatDateTime(i.reportedAt) },
+                  ]} />
+              </Card>
+            )}
             {tab === 'handover' && <HandoverTab t={t} version={version} />}
             {tab === 'timeline' && <TimelineTab tripId={t.id} version={version} />}
 
@@ -103,6 +128,10 @@ export function TripDetailPage() {
             <EditPlanModal {...modalProps} open={dlg === 'plan'} />
             <CheckpointModal {...modalProps} open={dlg === 'checkpoint'} />
             <StatusModal {...modalProps} open={dlg === 'status'} />
+            <PreCheckModal open={dlg === 'pre'} onClose={close} onDone={refresh} tripId={t.id} horses={t.horses} />
+            <ObservationModal open={dlg === 'obs'} onClose={close} onDone={refresh} tripId={t.id} horses={t.horses} location={t.currentLocation} />
+            <ArrivalCheckModal open={dlg === 'arrival'} onClose={close} onDone={refresh} tripId={t.id} horses={t.horses} />
+            <IncidentReportModal open={dlg === 'incident'} onClose={close} onDone={refresh} tripId={t.id} horses={t.horses} location={t.currentLocation} />
             <HandoverFormModal open={dlg === 'handover'} onClose={close} onDone={refresh} trip={t} />
             <ConfirmDialog open={dlg === 'start'} onClose={close} title="Bắt đầu chuyến?" confirmLabel="Bắt đầu" tone="success"
               message="Tất cả ngựa đã được kiểm tra trước chuyến và xe đã được gán. Chuyến sẽ chuyển sang Đang vận chuyển."
@@ -174,6 +203,56 @@ function Overview({ t, hideStaffNote }: { t: TripDetail; hideStaffNote?: boolean
           ) : <EmptyState compact icon="bi-people" title="Chưa phân công nhân sự" description={hideStaffNote ? undefined : 'Cần ít nhất một lái xe.'} />}
         </Card>
       </div>
+    </div>
+  );
+}
+
+function HealthTab({ t, version }: { t: TripDetail; version: number }) {
+  const pre = useAsync(() => tripApi.preChecks(t.id), [t.id, version]);
+  const obs = useAsync(() => tripApi.observations(t.id), [t.id, version]);
+  const arr = useAsync(() => tripApi.arrivalChecks(t.id), [t.id, version]);
+  return (
+    <div className="ir-stack">
+      <Alert tone="info">Các mục dưới đây là quan sát của nhân viên vận chuyển. Hệ thống không chẩn đoán và không thay thế bác sĩ thú y.</Alert>
+      <Card title="Kiểm tra trước vận chuyển" icon="bi-clipboard2-check" flush>
+        <DataTable flush dense rows={pre.data} loading={pre.loading} error={pre.error} onRetry={pre.reload} rowKey={(p) => p.id} emptyTitle="Chưa có kiểm tra trước chuyến"
+          columns={[
+            { key: 'h', header: 'Ngựa', render: (p) => p.horseName },
+            { key: 'c', header: 'Tình trạng', render: (p) => HorseConditionLabels[p.generalCondition] },
+            { key: 't', header: 'Nhiệt độ', render: (p) => (p.temperatureC != null ? `${p.temperatureC} °C` : '—') },
+            { key: 'k', header: 'Danh mục', render: (p) => <span>{p.identityVerified ? '✓' : '✗'} nhận dạng · {p.documentsPresent ? '✓' : '✗'} giấy tờ · {p.loadingOk ? '✓' : '✗'} lên xe</span> },
+            { key: 'f', header: 'Phù hợp', render: (p) => (p.fitForTravelObserved ? <Badge tone="success">Phù hợp</Badge> : <Badge tone="warning">Cần chú ý</Badge>) },
+            { key: 'b', header: 'Người kiểm tra', render: (p) => `${p.checkedBy} · ${formatDateTime(p.checkedAt)}` },
+          ]} />
+      </Card>
+      <Card title="Quan sát trong hành trình" icon="bi-heart-pulse" flush>
+        <DataTable flush dense rows={obs.data} loading={obs.loading} error={obs.error} onRetry={obs.reload} rowKey={(o) => o.id} emptyTitle="Chưa có quan sát"
+          columns={[
+            { key: 'h', header: 'Ngựa', render: (o) => o.horseName },
+            { key: 'time', header: 'Thời điểm', render: (o) => formatDateTime(o.observedAt) },
+            { key: 'd', header: 'Chi tiết', render: (o) => (
+              <div>
+                <div>Ăn: {IntakeLevelLabels[o.appetite]} · Uống: {IntakeLevelLabels[o.waterIntake]} · {HorseBehaviorLabels[o.behavior]} · Căng thẳng {StressLevelLabels[o.stressLevel].toLowerCase()} · {MovementConditionLabels[o.movement]}</div>
+                {o.visibleInjury && <div className="ir-error-text">Vết thương: {o.injuryDescription}</div>}
+                {o.notes && <div className="ir-muted">{o.notes}</div>}
+                {o.photos.length > 0 && <AttachmentList items={o.photos} />}
+              </div>
+            ) },
+            { key: 's', header: 'Mức độ', render: (o) => <StatusBadge status={o.severity} labels={ObservationSeverityLabels} /> },
+            { key: 'i', header: 'Sự cố', render: (o) => (o.incidentId ? <RefLink to={`/incidents/${o.incidentId}`}>Xem</RefLink> : '—') },
+            { key: 'a', header: 'Người ghi', render: (o) => o.author },
+          ]} />
+      </Card>
+      <Card title="Kiểm tra khi đến nơi" icon="bi-flag" flush>
+        <DataTable flush dense rows={arr.data} loading={arr.loading} error={arr.error} onRetry={arr.reload} rowKey={(a) => a.id} emptyTitle="Chưa kiểm tra khi đến nơi"
+          columns={[
+            { key: 'h', header: 'Ngựa', render: (a) => a.horseName },
+            { key: 'c', header: 'Tình trạng', render: (a) => HorseConditionLabels[a.condition] },
+            { key: 'i', header: 'Vết thương', render: (a) => (a.visibleInjury ? <Badge tone="error">Có</Badge> : 'Không') },
+            { key: 'n', header: 'Ghi chú', render: (a) => a.notes ?? '—' },
+            { key: 'b', header: 'Người kiểm tra', render: (a) => `${a.checkedBy} · ${formatDateTime(a.checkedAt)}` },
+          ]} />
+      </Card>
     </div>
   );
 }
