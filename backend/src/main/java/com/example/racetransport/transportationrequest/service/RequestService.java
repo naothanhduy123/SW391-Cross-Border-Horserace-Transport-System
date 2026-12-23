@@ -127,9 +127,9 @@ public class RequestService {
         Long customerId = actor.isCustomer() ? actor.getId() : null;
         Collection<RequestStatus> filter = statuses == null || statuses.isEmpty()
                 ? EnumSet.allOf(RequestStatus.class) : statuses;
-        if (!actor.isCustomer() && (statuses == null || statuses.isEmpty())) {
-            // Nhân viên không thấy bản nháp của khách hàng
-            filter = EnumSet.complementOf(EnumSet.of(DRAFT));
+        if (!actor.isCustomer()) {
+            filter = EnumSet.copyOf(filter);
+            filter.remove(DRAFT);
         }
         String query = q == null || q.isBlank() ? null : q.trim();
         var pageResult = requests.search(customerId, filter, query,
@@ -173,6 +173,7 @@ public class RequestService {
     @Transactional
     public RequestDetail update(UserPrincipal actor, Long id, RequestUpsert req) {
         TransportationRequest r = access.loadOwned(actor, id);
+        Guard.state(!Boolean.TRUE.equals(r.getArchived()), "Yêu cầu đã được lưu trữ");
         Guard.state(RequestWorkflow.EDITABLE.contains(r.getStatus()),
                 "Chỉ sửa được yêu cầu ở trạng thái Bản nháp hoặc Cần bổ sung thông tin");
         validate(req);
@@ -185,6 +186,7 @@ public class RequestService {
     @Transactional
     public RequestDetail submit(UserPrincipal actor, Long id) {
         TransportationRequest r = access.loadOwned(actor, id);
+        Guard.state(!Boolean.TRUE.equals(r.getArchived()), "Yêu cầu đã được lưu trữ");
         AppUser customer = users.getReferenceById(actor.getId());
         Guard.state(requestHorses.countByRequestId(r.getId()) > 0, "Yêu cầu chưa có ngựa nào");
         Guard.state(!r.getRequestedDepartureDate().isBefore(LocalDate.now(clock)),
@@ -206,6 +208,10 @@ public class RequestService {
         TransportationRequest r = actor.isCustomer() ? access.loadOwned(actor, id) : access.load(id);
         if (!actor.isCustomer() && !actor.isManager()) {
             throw new ForbiddenException("Chỉ khách hàng hoặc Logistics Manager được hủy yêu cầu");
+        }
+        Guard.state(!Boolean.TRUE.equals(r.getArchived()), "Yêu cầu đã được lưu trữ");
+        if (actor.isManager() && r.getStatus() == DRAFT) {
+            throw new ForbiddenException("Không thể hủy yêu cầu khi khách hàng chưa gửi");
         }
         Guard.state(EnumSet.of(DRAFT, SUBMITTED, UNDER_DOCUMENT_REVIEW, INFORMATION_REQUIRED, COMPLIANCE_REVIEW,
                         PENDING_MANAGER_APPROVAL, APPROVED, QUOTE_SENT, QUOTE_REJECTED).contains(r.getStatus()),
@@ -319,8 +325,11 @@ public class RequestService {
         if (req.returnDate() != null) {
             Guard.input(req.returnDate().isAfter(req.requestedDepartureDate()), "Ngày quay về phải sau ngày khởi hành");
         }
+        Guard.input(req.horses() != null && !req.horses().isEmpty(), "Cần chọn ít nhất một ngựa");
         Set<Long> seen = new HashSet<>();
         for (RequestHorseInput h : req.horses()) {
+            Guard.input(h != null && h.horseId() != null && h.stallTypeId() != null,
+                    "Thông tin ngựa và loại chuồng không hợp lệ");
             Guard.input(seen.add(h.horseId()), "Một ngựa bị chọn hai lần");
         }
     }
@@ -439,6 +448,9 @@ public class RequestService {
     private List<String> allowedActions(UserPrincipal actor, TransportationRequest r, ComplianceSummary compliance,
                                         QuoteRef latest) {
         List<String> actions = new ArrayList<>();
+        if (Boolean.TRUE.equals(r.getArchived())) {
+            return actions;
+        }
         RequestStatus s = r.getStatus();
         if (access.isOwner(actor, r)) {
             if (RequestWorkflow.EDITABLE.contains(s)) {
@@ -513,6 +525,9 @@ public class RequestService {
         if (!actor.isCustomer() && !actor.isManager()) {
             throw new ForbiddenException("Chỉ khách hàng hoặc Logistics Manager được xóa yêu cầu");
         }
+        if (actor.isManager() && r.getStatus() == DRAFT) {
+            throw new ForbiddenException("Không thể lưu trữ yêu cầu khi khách hàng chưa gửi");
+        }
         Guard.state(!Boolean.TRUE.equals(r.getArchived()), "Yêu cầu đã được lưu trữ");
         Guard.state((actor.isManager() ? MANAGER_REMOVABLE : CUSTOMER_REMOVABLE).contains(r.getStatus()),
                 actor.isManager() ? "Chỉ xóa được yêu cầu đã hoàn tất, đã hủy hoặc bị từ chối; yêu cầu đang xử lý hãy hủy trước"
@@ -527,8 +542,9 @@ public class RequestService {
         if (!actor.isManager()) {
             throw new ForbiddenException("Chỉ Logistics Manager được dọn yêu cầu đã hoàn tất");
         }
+        Guard.input(olderThanDays >= 0, "Số ngày không được âm");
         LocalDateTime now = LocalDateTime.now(clock);
-        LocalDateTime limit = now.minusDays(Math.max(olderThanDays, 0));
+        LocalDateTime limit = now.minusDays(olderThanDays);
         int n = 0;
         for (TransportationRequest r : requests.findByStatusInAndArchivedFalse(MANAGER_REMOVABLE)) {
             if (r.getUpdatedAt() == null || !r.getUpdatedAt().isAfter(limit)) {
