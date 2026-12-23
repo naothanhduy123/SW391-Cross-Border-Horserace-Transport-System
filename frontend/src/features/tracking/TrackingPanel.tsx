@@ -10,8 +10,8 @@ import { formatDateTime, minutesToText } from '../../utils/format';
 
 /** Vị trí xe: sự kiện gần nhất có tọa độ; nếu chưa có thì dùng điểm dừng hiện tại. */
 export function vehiclePosition(t: Tracking): VehiclePosition | null {
-  for (let i = t.events.length - 1; i >= 0; i--) {
-    const e = t.events[i];
+  const latestFirst = [...t.events].sort((a, b) => b.eventTime.localeCompare(a.eventTime));
+  for (const e of latestFirst) {
     if (e.latitude != null && e.longitude != null) return { lat: e.latitude, lng: e.longitude, label: e.location ?? e.routeStopName ?? 'Vị trí gần nhất', at: e.eventTime };
   }
   const cur = t.stops.find((s) => s.stop.id === t.currentStopId)?.stop;
