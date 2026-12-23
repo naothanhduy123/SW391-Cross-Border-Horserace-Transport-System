@@ -73,4 +73,4 @@ cd frontend && npm test && npm run build
 `docs/ARCHITECTURE.md`, `API_CONTRACT.md`, `DATABASE.md`, `BUSINESS_WORKFLOWS.md`, `ASSUMPTIONS.md`, `TEST_PLAN.md`, `TEAM_MODULES.md`.
 
 ## 10. Trạng thái kiểm chứng (trung thực)
-Frontend đã build và chạy 48 test thật. Backend **chưa** được `mvn test`/khởi động trên SQL Server thật trong môi trường tạo mã (không có Maven); xem `docs/TEST_PLAN.md`. Hãy chạy §3 và §6 trên máy của bạn và báo lỗi nếu có.
+Trước khi merge hoặc phát hành, chạy `mvn test` trong `backend/` và `npm test && npm run build` trong `frontend/`. Test profile backend dùng H2; vẫn cần kiểm tra thủ công với SQL Server theo §3 và §6 trong `docs/TEST_PLAN.md`.
