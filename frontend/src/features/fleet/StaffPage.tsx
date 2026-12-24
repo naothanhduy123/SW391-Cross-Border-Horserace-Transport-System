@@ -60,6 +60,7 @@ export function StaffPage() {
   const user = useCurrentUser();
   const isManager = user.role === 'LOGISTICS_MANAGER';
   const [role, setRole] = useState<Role | ''>('');
+  const [staffRole, setStaffRole] = useState<StaffRole | ''>('');
   const state = useAsync(() => employeeApi.list(role || undefined), [role]);
   const { run } = useAction();
   const [creating, setCreating] = useState(false);
@@ -69,8 +70,8 @@ export function StaffPage() {
     <>
       <PageHeader title={isManager ? 'Nhân sự vận hành' : 'Tài xế & áp tải'} subtitle="Danh sách nhân viên, giấy phép và số chuyến đang được phân công."
         actions={isManager && <Button icon="bi-person-plus" onClick={() => setCreating(true)}>Tạo tài khoản nhân viên</Button>} />
-      <DataTable<Employee> rows={state.data} loading={state.loading} error={state.error} onRetry={state.reload} rowKey={(e) => e.userId} emptyTitle="Không có nhân viên" emptyIcon="bi-people"
-        toolbar={<div style={{ width: 240 }}><SelectField size="sm" value={role} onChange={(v) => setRole(v as Role | '')} placeholder="Mọi vai trò" options={RoleValues.filter((r) => r !== 'CUSTOMER').map((r) => ({ value: r, label: RoleLabels[r] }))} /></div>}
+      <DataTable<Employee> rows={state.data?.filter((e) => !staffRole || e.staffRole === staffRole)} loading={state.loading} error={state.error} onRetry={state.reload} rowKey={(e) => e.userId} emptyTitle="Không có nhân viên" emptyIcon="bi-people"
+        toolbar={<><div style={{ width: 240 }}><SelectField label="Vai trò" size="sm" value={role} onChange={(v) => setRole(v as Role | '')} placeholder="Mọi vai trò" options={RoleValues.filter((r) => r !== 'CUSTOMER').map((r) => ({ value: r, label: RoleLabels[r] }))} /></div><div style={{ width: 240 }}><SelectField label="Vai trò trên chuyến" size="sm" value={staffRole} onChange={(v) => setStaffRole(v as StaffRole | '')} placeholder="Mọi vai trò trên chuyến" options={enumOptions(StaffRoleValues, StaffRoleLabels)} /></div></>}
         columns={[
           { key: 'n', header: 'Nhân viên', sortValue: (e) => e.fullName, render: (e) => <Cell main={e.fullName} sub={`${e.employeeCode ?? ''} · ${e.email}`} /> },
           { key: 'r', header: 'Vai trò', render: (e) => <Cell main={RoleLabels[e.role]} sub={e.staffRole && StaffRoleLabels[e.staffRole]} /> },
