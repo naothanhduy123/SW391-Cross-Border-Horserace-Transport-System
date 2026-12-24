@@ -45,6 +45,16 @@ public class Horse {
     @Column(name = "weight_kg")
     private Integer weightKg;
 
+    @Column(name = "body_length_cm")
+    private Integer bodyLengthCm;
+
+    @Column(name = "body_width_cm")
+    private Integer bodyWidthCm;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "size_category", length = 20)
+    private HorseSize sizeCategory;
+
     @Column(name = "microchip_number", nullable = false, unique = true, length = 30)
     private String microchipNumber;
 
@@ -111,6 +121,13 @@ public class Horse {
 
     public Integer getWeightKg() { return weightKg; }
     public void setWeightKg(Integer weightKg) { this.weightKg = weightKg; }
+
+    public Integer getBodyLengthCm() { return bodyLengthCm; }
+    public void setBodyLengthCm(Integer bodyLengthCm) { this.bodyLengthCm = bodyLengthCm; }
+    public Integer getBodyWidthCm() { return bodyWidthCm; }
+    public void setBodyWidthCm(Integer bodyWidthCm) { this.bodyWidthCm = bodyWidthCm; }
+    public HorseSize getSizeCategory() { return sizeCategory; }
+    public void setSizeCategory(HorseSize sizeCategory) { this.sizeCategory = sizeCategory; }
 
     public String getMicrochipNumber() { return microchipNumber; }
     public void setMicrochipNumber(String microchipNumber) { this.microchipNumber = microchipNumber; }

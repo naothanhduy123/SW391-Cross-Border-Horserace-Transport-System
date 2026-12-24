@@ -27,7 +27,19 @@ public final class VehicleDtos {
             Boolean cameraMonitoring,
             LocalDate lastMaintenanceDate,
             LocalDate nextMaintenanceDate,
-            @Size(max = 1000) String notes) { }
+            @Size(max = 1000) String notes,
+            @Min(1) Integer maxPayloadKg,
+            @Min(1) Integer compartmentLengthCm,
+            @Min(1) Integer compartmentWidthCm,
+            @Min(1) Integer compartmentHeightCm) {
+        public VehicleRequest(String vehicleCode, String plateNumber, VehicleType vehicleType, String model,
+                              Integer capacityHorses, String currentLocation, Boolean climateControlled,
+                              Boolean cameraMonitoring, LocalDate lastMaintenanceDate,
+                              LocalDate nextMaintenanceDate, String notes) {
+            this(vehicleCode, plateNumber, vehicleType, model, capacityHorses, currentLocation, climateControlled,
+                    cameraMonitoring, lastMaintenanceDate, nextMaintenanceDate, notes, null, null, null, null);
+        }
+    }
 
     /** Coordinator đổi trạng thái vận hành (không đặt IN_USE thủ công). */
     public record VehicleStatusRequest(@NotNull VehicleStatus status, @Size(max = 500) String note) { }
@@ -39,5 +51,7 @@ public final class VehicleDtos {
                                   String model, Integer capacityHorses, VehicleStatus status, String currentLocation,
                                   boolean climateControlled, boolean cameraMonitoring, LocalDate lastMaintenanceDate,
                                   LocalDate nextMaintenanceDate, boolean maintenanceDue, String notes,
-                                  boolean archived, LocalDateTime updatedAt, List<VehicleTripRef> upcomingTrips) { }
+                                  boolean archived, LocalDateTime updatedAt, List<VehicleTripRef> upcomingTrips,
+                                  Integer maxPayloadKg, Integer compartmentLengthCm, Integer compartmentWidthCm,
+                                  Integer compartmentHeightCm) { }
 }

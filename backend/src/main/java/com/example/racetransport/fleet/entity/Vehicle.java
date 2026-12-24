@@ -32,6 +32,15 @@ public class Vehicle {
     @Column(name = "capacity_horses", nullable = false)
     private Integer capacityHorses;
 
+    @Column(name = "max_payload_kg")
+    private Integer maxPayloadKg;
+    @Column(name = "compartment_length_cm")
+    private Integer compartmentLengthCm;
+    @Column(name = "compartment_width_cm")
+    private Integer compartmentWidthCm;
+    @Column(name = "compartment_height_cm")
+    private Integer compartmentHeightCm;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 40)
     private VehicleStatus status;
@@ -94,6 +103,14 @@ public class Vehicle {
     public void setModel(String model) { this.model = model; }
 
     public Integer getCapacityHorses() { return capacityHorses; }
+    public Integer getMaxPayloadKg() { return maxPayloadKg; }
+    public void setMaxPayloadKg(Integer value) { maxPayloadKg = value; }
+    public Integer getCompartmentLengthCm() { return compartmentLengthCm; }
+    public void setCompartmentLengthCm(Integer value) { compartmentLengthCm = value; }
+    public Integer getCompartmentWidthCm() { return compartmentWidthCm; }
+    public void setCompartmentWidthCm(Integer value) { compartmentWidthCm = value; }
+    public Integer getCompartmentHeightCm() { return compartmentHeightCm; }
+    public void setCompartmentHeightCm(Integer value) { compartmentHeightCm = value; }
     public void setCapacityHorses(Integer capacityHorses) { this.capacityHorses = capacityHorses; }
 
     public VehicleStatus getStatus() { return status; }
