@@ -99,13 +99,13 @@ export function enumOptions<T extends string>(values: T[], labels: Record<T, str
   return values.map((v) => ({ value: v, label: labels[v] }));
 }
 
-export function SelectField({ label, value, onChange, options, placeholder, error, help, required, optional, disabled, id, className, size = 'md' }: { label?: ReactNode; value: string | number | undefined | null; onChange: (v: string) => void; options: Option[]; placeholder?: string; error?: string; help?: ReactNode; required?: boolean; optional?: boolean; disabled?: boolean; id?: string; className?: string; size?: 'sm' | 'md' | 'lg' }) {
+export function SelectField({ label, ariaLabel, value, onChange, options, placeholder, error, help, required, optional, disabled, id, className, size = 'md' }: { label?: ReactNode; ariaLabel?: string; value: string | number | undefined | null; onChange: (v: string) => void; options: Option[]; placeholder?: string; error?: string; help?: ReactNode; required?: boolean; optional?: boolean; disabled?: boolean; id?: string; className?: string; size?: 'sm' | 'md' | 'lg' }) {
   const autoId = useId();
   const fid = id ?? autoId;
   return (
     <Field label={label} required={required} optional={optional} help={help} error={error} htmlFor={fid} className={className}>
       <div className={`ir-input ir-input-${size} ir-select${error ? ' is-invalid' : ''}${disabled ? ' is-disabled' : ''}`}>
-        <select id={fid} value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled} required={required} aria-invalid={error ? true : undefined}>
+        <select id={fid} aria-label={ariaLabel} value={value ?? ''} onChange={(e) => onChange(e.target.value)} disabled={disabled} required={required} aria-invalid={error ? true : undefined}>
           {placeholder !== undefined && <option value="">{placeholder}</option>}
           {options.map((o) => (
             <option key={o.value} value={o.value} disabled={o.disabled}>

@@ -64,10 +64,10 @@ export function HandoverDetailPage() {
             <AttachmentUploadModal open={dlg === 'file'} refType="HANDOVER" refId={h.id} title="Thêm bằng chứng bàn giao" onClose={close} onDone={done} />
             <ConfirmDialog open={dlg === 'confirm'} onClose={close} title="Xác nhận đã nhận ngựa?" tone="success" confirmLabel="Xác nhận" allowNote reasonLabel="Ghi chú (không bắt buộc)"
               message={`Bạn xác nhận đã nhận ${h.horseName} theo biên bản ${h.handoverNumber}.`}
-              onConfirm={async (n) => { await run(() => handoverApi.confirm(h.id, true, n || undefined), 'Đã xác nhận bàn giao'); done(); }} />
+              onConfirm={async (n) => { const updated = await run(() => handoverApi.confirm(h.id, true, n || undefined), 'Đã xác nhận bàn giao'); state.setData(updated); refreshCounts(); }} />
             <ConfirmDialog open={dlg === 'dispute'} onClose={close} title="Phản hồi vấn đề khi nhận ngựa" tone="error" requireReason reasonLabel="Mô tả vấn đề" confirmLabel="Gửi phản hồi"
               message="Quản lý và điều phối sẽ nhận thông báo. Bạn vẫn có thể tạo hồ sơ bồi thường nếu cần."
-              onConfirm={async (n) => { await run(() => handoverApi.confirm(h.id, false, n), 'Đã gửi phản hồi'); done(); }} />
+              onConfirm={async (n) => { const updated = await run(() => handoverApi.confirm(h.id, false, n), 'Đã gửi phản hồi'); state.setData(updated); refreshCounts(); }} />
           </>
         );
       }}
