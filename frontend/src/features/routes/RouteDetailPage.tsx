@@ -9,8 +9,54 @@ import { RouteStatusLabels, StopTypeLabels, StopTypeValues, TransportModeLabels,
 import type { RouteDetail, RouteStop, RouteStopPayload } from '../../types/api';
 import { COUNTRY_OPTIONS, countryName, formatNumber, minutesToText } from '../../utils/format';
 import { RefLink } from '../common/bits';
+import { routeLegs } from './routeLegs';
 
 const COUNTRY_OPTS = COUNTRY_OPTIONS.map((c) => ({ value: c.code, label: c.name }));
+
+function JourneyEstimate({ route }: { route: RouteDetail }) {
+  type Leg = { from: string; to: string; distanceKm?: number; pricePerKm?: number; restCost?: number; borderCost?: number };
+  const [legs, setLegs] = useState<Leg[]>([{ from: route.originLocation, to: route.destinationLocation }]);
+  const [result, setResult] = useState<Awaited<ReturnType<typeof routeApi.estimateJourney>> | null>(null);
+  const { run, busy } = useAction();
+  const [routing, setRouting] = useState(false);
+  const update = (index: number, field: keyof Leg, value: string | number | undefined) => {
+    setResult(null);
+    setLegs((old) => old.map((leg, i) => i === index ? { ...leg, [field]: value } : leg));
+  };
+  const complete = legs.every((leg) => leg.from.trim() && leg.to.trim() && [leg.distanceKm, leg.pricePerKm, leg.restCost, leg.borderCost].every((n) => n != null && Number.isFinite(n) && n >= 0));
+  return <Card title="Ước tính chi phí theo chặng" icon="bi-calculator" subtitle="Nhập số liệu và đơn giá thực tế cho từng chặng. Thêm chặng lượt về nếu có; kết quả chưa phải báo giá đã duyệt.">
+    <div className="ir-stack">
+      {route.transportMode === 'ROAD' && <Button variant="outline" loading={routing} onClick={async () => {
+        setRouting(true);
+        try {
+          const calculated = await run(() => routeLegs(route.stops));
+          setLegs(calculated.map((leg) => ({ from: leg.from, to: leg.to, distanceKm: Math.round(leg.distanceKm * 100) / 100 })));
+          setResult(null);
+        } finally { setRouting(false); }
+      }}>Lấy quãng đường thực tế theo điểm dừng</Button>}
+      {route.transportMode === 'ROAD' && <Button variant="outline" loading={routing} onClick={async () => {
+        setRouting(true);
+        try {
+          const calculated = await run(() => routeLegs(route.stops, undefined, 'return'));
+          setLegs((old) => [...old, ...calculated.map((leg) => ({ from: leg.from, to: leg.to, distanceKm: Math.round(leg.distanceKm * 100) / 100 }))]);
+          setResult(null);
+        } finally { setRouting(false); }
+      }}>Thêm lượt về theo tuyến đường thực tế</Button>}
+      {legs.map((leg, i) => <div className="app-grid app-grid-3" key={i}>
+        <TextField label={`Chặng ${i + 1}: điểm đi`} value={leg.from} onChange={(v) => update(i, 'from', v)} />
+        <TextField label="Điểm đến" value={leg.to} onChange={(v) => update(i, 'to', v)} />
+        <NumberField label="Quãng đường" suffix="km" value={leg.distanceKm} onChange={(v) => update(i, 'distanceKm', v)} min={0} />
+        <NumberField label="Đơn giá/km" value={leg.pricePerKm} onChange={(v) => update(i, 'pricePerKm', v)} min={0} />
+        <NumberField label="Phí nghỉ" value={leg.restCost} onChange={(v) => update(i, 'restCost', v)} min={0} />
+        <NumberField label="Phí cửa khẩu" value={leg.borderCost} onChange={(v) => update(i, 'borderCost', v)} min={0} />
+        {legs.length > 1 && <Button variant="outline" onClick={() => { setLegs((old) => old.filter((_, j) => i !== j)); setResult(null); }}>Xóa chặng</Button>}
+      </div>)}
+      <div className="app-row"><Button variant="outline" onClick={() => { setLegs((old) => [...old, { from: old[old.length - 1].to, to: '' }]); setResult(null); }}>Thêm chặng</Button>
+        <Button loading={busy} disabled={!complete} onClick={async () => { const priced = await run(() => routeApi.estimateJourney(legs as Required<Leg>[])); setResult(priced); }}>Tính ước tính</Button></div>
+      {result && <div><strong>Tổng ước tính: {formatNumber(result.total, 2)}</strong>{result.legs.map((leg, i) => <div key={i}>{leg.leg.from} → {leg.leg.to}: {formatNumber(leg.total, 2)}</div>)}<small>Đơn vị tiền tệ theo đơn giá đã nhập; cần xác nhận trước khi lập báo giá.</small></div>}
+    </div>
+  </Card>;
+}
 
 function StopModal({ routeId, stop, onClose, onSaved }: { routeId: number; stop?: RouteStop; onClose: () => void; onSaved: () => void }) {
   const { run, busy, fieldErrors } = useAction();
@@ -71,6 +117,7 @@ function Detail({ r, reload }: { r: RouteDetail; reload: () => void }) {
       )}>
         <RouteMap stops={r.stops} alternative={alt !== null ? altDetail.data?.stops : undefined} height={380} estimate transportMode={r.transportMode} />
       </Card>
+      {['LOGISTICS_MANAGER', 'TRANSPORT_SPECIALIST', 'FLEET_ROUTE_COORDINATOR'].includes(user.role) && <JourneyEstimate route={r} />}
       <div className="app-grid app-grid-main">
         <Card title={`Điểm dừng (${r.stops.length})`} icon="bi-pin-map" flush actions={canEdit && <Button size="sm" icon="bi-plus-lg" onClick={() => setStopModal('new')}>Thêm điểm dừng</Button>}>
           <DataTable<RouteStop> flush dense rows={r.stops} rowKey={(s) => s.id} emptyTitle="Tuyến chưa có điểm dừng" emptyDescription="Thêm ít nhất điểm đón và điểm giao." emptyIcon="bi-pin-map"
