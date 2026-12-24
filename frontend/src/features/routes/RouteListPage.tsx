@@ -7,15 +7,17 @@ import { useDebounced } from '../../hooks/useQueryState';
 import { Badge, Cell, DataTable, LinkButton, PageHeader, SearchBox, SelectField, StatusBadge, enumOptions } from '../../components';
 import { RouteStatusLabels, RouteStatusValues, TransportModeLabels, type RouteStatus } from '../../types/enums';
 import type { RouteSummary } from '../../types/api';
-import { countryName, formatNumber } from '../../utils/format';
+import { COUNTRY_OPTIONS, countryName, formatNumber } from '../../utils/format';
 
 export function RouteListPage() {
   const user = useCurrentUser();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<RouteStatus | ''>('');
+  const [origin, setOrigin] = useState('');
+  const [destination, setDestination] = useState('');
   const dq = useDebounced(q);
-  const state = useAsync(() => routeApi.list({ q: dq || undefined, status: status ? [status] : [] }), [dq, status]);
+  const state = useAsync(() => routeApi.list({ q: dq || undefined, status: status ? [status] : [], origin: origin || undefined, destination: destination || undefined }), [dq, status, origin, destination]);
   return (
     <>
       <PageHeader title="Tuyến đường" subtitle="Tuyến chuẩn, điểm dừng và tuyến thay thế dùng khi lập chuyến hoặc đổi tuyến khẩn cấp."
@@ -24,6 +26,8 @@ export function RouteListPage() {
         emptyTitle="Chưa có tuyến phù hợp" emptyIcon="bi-signpost-2"
         toolbar={<>
           <SearchBox value={q} onChange={setQ} placeholder="Mã tuyến, tên, điểm đi/đến…" width={320} />
+          <SelectField label="Nước đi" size="sm" value={origin} onChange={setOrigin} placeholder="Mọi nước đi" options={COUNTRY_OPTIONS.map((c) => ({ value: c.code, label: c.name }))} />
+          <SelectField label="Nước đến" size="sm" value={destination} onChange={setDestination} placeholder="Mọi nước đến" options={COUNTRY_OPTIONS.map((c) => ({ value: c.code, label: c.name }))} />
           <div style={{ width: 200 }}><SelectField size="sm" value={status} onChange={(v) => setStatus(v as RouteStatus | '')} placeholder="Mọi trạng thái" options={enumOptions(RouteStatusValues, RouteStatusLabels)} /></div>
         </>}
         columns={[
