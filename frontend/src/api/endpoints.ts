@@ -162,6 +162,8 @@ export const vehicleApi = {
   archive: (id: number) => d<Vehicle>(http.delete(`/vehicles/${id}`)),
 };
 export const routeApi = {
+  estimateJourney: (legs: { from: string; to: string; distanceKm: number; pricePerKm: number; restCost: number; borderCost: number }[]) =>
+    d<{ legs: { leg: { from: string; to: string; distanceKm: number; pricePerKm: number; restCost: number; borderCost: number }; distanceCost: number; total: number }[]; total: number }>(http.post('/quotes/journey-estimate', { legs })),
   list: (p: { status?: RouteStatus[]; origin?: string; destination?: string; q?: string } = {}) =>
     d<RouteSummary[]>(http.get(`/routes${qs(p)}`)),
   get: (id: number) => d<RouteDetail>(http.get(`/routes/${id}`)),
