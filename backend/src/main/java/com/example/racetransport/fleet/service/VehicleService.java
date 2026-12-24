@@ -135,6 +135,10 @@ public class VehicleService {
         v.setVehicleType(req.vehicleType());
         v.setModel(req.model());
         v.setCapacityHorses(req.capacityHorses());
+        v.setMaxPayloadKg(req.maxPayloadKg());
+        v.setCompartmentLengthCm(req.compartmentLengthCm());
+        v.setCompartmentWidthCm(req.compartmentWidthCm());
+        v.setCompartmentHeightCm(req.compartmentHeightCm());
         v.setCurrentLocation(req.currentLocation());
         v.setClimateControlled(Boolean.TRUE.equals(req.climateControlled()));
         v.setCameraMonitoring(Boolean.TRUE.equals(req.cameraMonitoring()));
@@ -159,6 +163,7 @@ public class VehicleService {
                 v.getModel(), v.getCapacityHorses(), v.getStatus(), v.getCurrentLocation(),
                 Boolean.TRUE.equals(v.getClimateControlled()), Boolean.TRUE.equals(v.getCameraMonitoring()),
                 v.getLastMaintenanceDate(), v.getNextMaintenanceDate(), due, v.getNotes(),
-                Boolean.TRUE.equals(v.getArchived()), v.getUpdatedAt(), upcoming);
+                Boolean.TRUE.equals(v.getArchived()), v.getUpdatedAt(), upcoming, v.getMaxPayloadKg(),
+                v.getCompartmentLengthCm(), v.getCompartmentWidthCm(), v.getCompartmentHeightCm());
     }
 }

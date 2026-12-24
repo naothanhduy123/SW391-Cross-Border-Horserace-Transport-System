@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { openFile } from '../../api/client';
+import { http, openFile } from '../../api/client';
 import { documentApi, horseApi } from '../../api/endpoints';
 import { useCurrentUser } from '../../app/AuthContext';
 import { useAction } from '../../hooks/useAction';
@@ -9,6 +9,34 @@ import { Alert, AsyncView, Button, Card, ConfirmDialog, DataTable, DescriptionLi
 import { DocumentTypeLabels, HorseConditionLabels, HorseSexLabels, HorseStatusLabels, IntakeLevelLabels, StressLevelLabels } from '../../types/enums';
 import type { DocumentItem, Horse } from '../../types/api';
 import { countryName, formatDate, formatDateTime } from '../../utils/format';
+
+function HorsePhotoImage({ horseId, photoId }: { horseId: number; photoId: number }) {
+  const [url, setUrl] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    http.get(`/horses/${horseId}/photos/${photoId}`, { responseType: 'blob', signal: controller.signal })
+      .then((response) => { objectUrl = URL.createObjectURL(response.data as Blob); setUrl(objectUrl); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [horseId, photoId]);
+  return failed ? <span>Không tải được ảnh</span> : url ? <img src={url} alt="Ảnh ngựa" style={{ width: 180, height: 140, objectFit: 'cover', borderRadius: 8 }} /> : <span>Đang tải ảnh…</span>;
+}
+
+function HorsePhotos({ horseId, canUpload }: { horseId: number; canUpload: boolean }) {
+  const [version, setVersion] = useState(0);
+  const state = useAsync(() => http.get<{ id: number; fileName: string }[]>(`/horses/${horseId}/photos`).then((r) => r.data), [horseId, version]);
+  const { run, busy } = useAction();
+  return <Card title="Hình ảnh ngựa" icon="bi-images">
+    {canUpload && <label>Thêm ảnh (JPG, PNG, WEBP) <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={async (event) => {
+      const input = event.currentTarget; const file = input.files?.[0]; if (!file) return;
+      const data = new FormData(); data.append('file', file);
+      try { await run(() => http.post(`/horses/${horseId}/photos`, data), 'Đã tải ảnh'); setVersion((v) => v + 1); } finally { input.value = ''; }
+    }} /></label>}
+    <AsyncView state={state}>{(photos) => photos.length ? <div className="app-row" style={{ flexWrap: 'wrap', gap: 12 }}>{photos.map((photo) => <HorsePhotoImage key={photo.id} horseId={horseId} photoId={photo.id} />)}</div> : <p>Chưa có ảnh ngựa.</p>}</AsyncView>
+  </Card>;
+}
 
 function HealthHistory({ horseId }: { horseId: number }) {
   const state = useAsync(() => horseApi.healthHistory(horseId), [horseId]);
@@ -105,6 +133,7 @@ export function HorseDetailPage() {
               </>
             )}
           />
+          <HorsePhotos horseId={h.id} canUpload={isOwner(h) && h.status !== 'ARCHIVED'} />
           <Tabs tabs={[{ key: 'info', label: 'Thông tin' }, { key: 'docs', label: 'Tài liệu' }, { key: 'health', label: 'Lịch sử sức khỏe vận chuyển' }]} active={tab} onChange={setTab} />
           {tab === 'info' && (
             <div className="app-grid app-grid-main">
@@ -117,6 +146,9 @@ export function HorseDetailPage() {
                   { label: 'Màu lông', value: h.color },
                   { label: 'Chiều cao', value: h.heightCm ? `${h.heightCm} cm` : undefined },
                   { label: 'Cân nặng', value: h.weightKg ? `${h.weightKg} kg` : undefined },
+                  { label: 'Chiều dài cơ thể', value: h.bodyLengthCm ? `${h.bodyLengthCm} cm` : undefined },
+                  { label: 'Chiều rộng cơ thể', value: h.bodyWidthCm ? `${h.bodyWidthCm} cm` : undefined },
+                  { label: 'Phân loại kích thước', value: h.sizeCategory ? ({ SMALL: 'Small (Nhỏ)', MEDIUM: 'Medium (Trung bình)', LARGE: 'Large (Lớn)', EXTRA_LARGE: 'Extra Large (Rất lớn)' } as const)[h.sizeCategory] : undefined },
                   { label: 'Microchip', value: <span className="ir-mono">{h.microchipNumber}</span> },
                   { label: 'Hộ chiếu', value: `${h.passportNumber} (${countryName(h.passportCountry)})` },
                   { label: 'Yêu cầu đặc biệt', value: h.specialRequirements, span: true },

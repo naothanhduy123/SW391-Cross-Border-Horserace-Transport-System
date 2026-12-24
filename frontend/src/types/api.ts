@@ -53,12 +53,12 @@ export interface Employee {
 // ---------------------------------------------------------------- horse
 export interface Horse {
   id: ID; ownerId: ID; ownerName: string; registeredName: string; breed?: string; dateOfBirth?: string;
-  ageYears?: number; sex?: HorseSex; color?: string; heightCm?: number; weightKg?: number; microchipNumber: string;
+  ageYears?: number; sex?: HorseSex; color?: string; heightCm?: number; weightKg?: number; bodyLengthCm?: number; bodyWidthCm?: number; sizeCategory?: 'SMALL' | 'MEDIUM' | 'LARGE' | 'EXTRA_LARGE'; microchipNumber: string;
   passportNumber: string; passportCountry?: string; specialRequirements?: string; notes?: string;
   status: HorseStatus; createdAt?: string; updatedAt?: string;
 }
 export interface HorsePayload {
-  registeredName: string; breed?: string; dateOfBirth?: string; sex?: HorseSex; color?: string; heightCm?: number; weightKg?: number;
+  registeredName: string; breed?: string; dateOfBirth?: string; sex?: HorseSex; color?: string; heightCm?: number; weightKg?: number; bodyLengthCm?: number; bodyWidthCm?: number; sizeCategory?: 'SMALL' | 'MEDIUM' | 'LARGE' | 'EXTRA_LARGE';
   microchipNumber: string; passportNumber: string; passportCountry?: string; specialRequirements?: string; notes?: string;
 }
 export interface StallRecommendation {
@@ -190,12 +190,14 @@ export interface VehicleTripRef {
   tripId: ID; tripNumber: string; status: TripStatus; plannedDeparture: string; plannedArrival: string; routeName: string;
 }
 export interface Vehicle {
+  maxPayloadKg?: number; compartmentLengthCm?: number; compartmentWidthCm?: number; compartmentHeightCm?: number;
   id: ID; vehicleCode: string; plateNumber: string; vehicleType: VehicleType; model?: string; capacityHorses: number;
   status: VehicleStatus; currentLocation?: string; climateControlled: boolean; cameraMonitoring: boolean;
   lastMaintenanceDate?: string; nextMaintenanceDate?: string; maintenanceDue: boolean; notes?: string;
   archived: boolean; updatedAt?: string; upcomingTrips: VehicleTripRef[];
 }
 export interface VehiclePayload {
+  maxPayloadKg?: number; compartmentLengthCm?: number; compartmentWidthCm?: number; compartmentHeightCm?: number;
   vehicleCode: string; plateNumber: string; vehicleType: VehicleType; model?: string; capacityHorses: number;
   currentLocation?: string; climateControlled?: boolean; cameraMonitoring?: boolean;
   lastMaintenanceDate?: string; nextMaintenanceDate?: string; notes?: string;

@@ -42,6 +42,10 @@ function VehicleForm({ id, initial, onClose, onSaved }: { id?: number; initial: 
           <SelectField label="Loại" value={f.vehicleType} onChange={(v) => set('vehicleType', v as VehicleType)} options={enumOptions(VehicleTypeValues, VehicleTypeLabels)} />
           <TextField label="Model" value={f.model} onChange={(v) => set('model', v)} optional />
           <NumberField label="Sức chứa" suffix="ngựa" value={f.capacityHorses} onChange={(v) => set('capacityHorses', v ?? 0)} error={e.capacityHorses} min={1} max={20} required />
+          <NumberField label="Tải trọng tối đa" suffix="kg" value={f.maxPayloadKg} onChange={(v) => set('maxPayloadKg', v)} min={1} />
+          <NumberField label="Chiều dài thùng" suffix="cm" value={f.compartmentLengthCm} onChange={(v) => set('compartmentLengthCm', v)} min={1} />
+          <NumberField label="Chiều rộng thùng" suffix="cm" value={f.compartmentWidthCm} onChange={(v) => set('compartmentWidthCm', v)} min={1} />
+          <NumberField label="Chiều cao thùng" suffix="cm" value={f.compartmentHeightCm} onChange={(v) => set('compartmentHeightCm', v)} min={1} />
           <TextField label="Vị trí hiện tại" value={f.currentLocation} onChange={(v) => set('currentLocation', v)} optional />
           <TextField label="Bảo dưỡng gần nhất" type="date" value={f.lastMaintenanceDate} onChange={(v) => set('lastMaintenanceDate', v || undefined)} optional />
           <TextField label="Bảo dưỡng tiếp theo" type="date" value={f.nextMaintenanceDate} onChange={(v) => set('nextMaintenanceDate', v || undefined)} error={e.nextMaintenanceDate} optional />
@@ -99,7 +103,7 @@ function VehicleDrawer({ v, canEdit, onClose, onChanged }: { v: Vehicle; canEdit
             ]} />
         </Card>
       </div>
-      {edit && <VehicleForm id={v.id} initial={{ vehicleCode: v.vehicleCode, plateNumber: v.plateNumber, vehicleType: v.vehicleType, model: v.model, capacityHorses: v.capacityHorses, currentLocation: v.currentLocation, climateControlled: v.climateControlled, cameraMonitoring: v.cameraMonitoring, lastMaintenanceDate: v.lastMaintenanceDate, nextMaintenanceDate: v.nextMaintenanceDate, notes: v.notes }} onClose={() => setEdit(false)} onSaved={() => { onChanged(); onClose(); }} />}
+      {edit && <VehicleForm id={v.id} initial={{ vehicleCode: v.vehicleCode, plateNumber: v.plateNumber, vehicleType: v.vehicleType, model: v.model, capacityHorses: v.capacityHorses, maxPayloadKg: v.maxPayloadKg, compartmentLengthCm: v.compartmentLengthCm, compartmentWidthCm: v.compartmentWidthCm, compartmentHeightCm: v.compartmentHeightCm, currentLocation: v.currentLocation, climateControlled: v.climateControlled, cameraMonitoring: v.cameraMonitoring, lastMaintenanceDate: v.lastMaintenanceDate, nextMaintenanceDate: v.nextMaintenanceDate, notes: v.notes }} onClose={() => setEdit(false)} onSaved={() => { onChanged(); onClose(); }} />}
       <ConfirmDialog open={archive} onClose={() => setArchive(false)} tone="error" title="Lưu trữ phương tiện?" message="Phương tiện đã lưu trữ không thể gán cho chuyến mới. Không thực hiện được nếu còn chuyến đang chạy." confirmLabel="Lưu trữ"
         onConfirm={async () => { await run(() => vehicleApi.archive(v.id), 'Đã lưu trữ phương tiện'); onChanged(); onClose(); }} />
     </Modal>
