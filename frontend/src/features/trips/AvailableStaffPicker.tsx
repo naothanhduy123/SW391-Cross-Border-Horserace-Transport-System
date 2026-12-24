@@ -41,7 +41,7 @@ export function AvailableStaffPicker({ staff, assign, setAssign }: { staff: Empl
                 <div key={e.userId} className="app-row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                   <Cell main={e.fullName} sub={`${e.licenseNumber ? `GP ${e.licenseNumber} · ` : ''}${e.airEscortCertified ? 'Chứng chỉ hàng không · ' : ''}${e.activeAssignments} chuyến đang giao`} />
                   <div style={{ width: 200 }}>
-                    <SelectField size="sm" value={assign[e.userId] ?? ''} onChange={(v) => setAssign((x) => ({ ...x, [e.userId]: v as StaffRole | '' }))} placeholder="Không phân công"
+                    <SelectField ariaLabel={`Phân công ${e.fullName}`} size="sm" value={assign[e.userId] ?? ''} onChange={(v) => setAssign((x) => ({ ...x, [e.userId]: v as StaffRole | '' }))} placeholder="Không phân công"
                       options={rolesFor(e.staffRole).map((r) => ({ value: r, label: StaffRoleLabels[r] }))} />
                   </div>
                 </div>

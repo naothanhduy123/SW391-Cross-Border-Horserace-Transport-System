@@ -173,12 +173,14 @@ export function AppLayout() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [counts, setCounts] = useState<Record<string, string>>({});
+  const [unreadCount, setUnreadCount] = useState(0);
 
   const loadCounts = useCallback(() => {
     reportApi
       .dashboard()
       .then((d) => setCounts(Object.fromEntries(d.cards.map((c) => [c.key, c.value]))))
       .catch(() => undefined);
+    notificationApi.unreadCount().then((result) => setUnreadCount(result.count)).catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -217,7 +219,7 @@ export function AppLayout() {
               <div className="ir-nav-group-label">{g.label}</div>
               <ul>
                 {g.items.map((it) => {
-                  const c = it.countKey ? Number(counts[it.countKey] ?? 0) : 0;
+                  const c = it.to === '/notifications' ? unreadCount : it.countKey ? Number(counts[it.countKey] ?? 0) : 0;
                   return (
                     <li key={it.to}>
                       <NavLink to={it.to} className={({ isActive }) => `ir-nav-item${isActive ? ' is-active' : ''}`}>

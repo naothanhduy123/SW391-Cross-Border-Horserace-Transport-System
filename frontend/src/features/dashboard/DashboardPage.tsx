@@ -68,7 +68,7 @@ function DashboardView({ d }: { d: Dashboard }) {
       />
       <div className={`app-grid app-grid-${Math.min(d.cards.length, 6)}`}>
         {d.cards.map((c) => (
-          <KpiCard key={c.key} label={c.label} value={c.value} hint={c.hint} tone={c.tone} to={c.link} icon={CARD_ICONS[c.key] ?? 'bi-bar-chart'} />
+          <KpiCard key={c.key} label={c.label} value={c.value} hint={c.hint} tone={c.tone} to={c.link ?? (user.role === 'DRIVER_ESCORT' && c.key === 'assigned' ? '/trips' : undefined)} icon={CARD_ICONS[c.key] ?? 'bi-bar-chart'} />
         ))}
       </div>
       <div className="app-grid app-grid-3">
