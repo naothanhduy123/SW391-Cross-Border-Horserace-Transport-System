@@ -167,6 +167,9 @@ public class HorseService {
         h.setColor(req.color());
         h.setHeightCm(req.heightCm());
         h.setWeightKg(req.weightKg());
+        h.setBodyLengthCm(req.bodyLengthCm());
+        h.setBodyWidthCm(req.bodyWidthCm());
+        h.setSizeCategory(req.sizeCategory());
         h.setMicrochipNumber(req.microchipNumber().trim().toUpperCase());
         h.setPassportNumber(req.passportNumber().trim().toUpperCase());
         h.setPassportCountry(req.passportCountry());
@@ -186,7 +189,8 @@ public class HorseService {
         return new HorseResponse(h.getId(), h.getOwner().getId(), h.getOwner().getFullName(), h.getRegisteredName(),
                 h.getBreed(), h.getDateOfBirth(), age, h.getSex(), h.getColor(), h.getHeightCm(),
                 h.getMicrochipNumber(), h.getPassportNumber(), h.getPassportCountry(), h.getSpecialRequirements(),
-                h.getNotes(), h.getStatus(), h.getCreatedAt(), h.getUpdatedAt(), h.getWeightKg());
+                h.getNotes(), h.getStatus(), h.getCreatedAt(), h.getUpdatedAt(), h.getWeightKg(),
+                h.getBodyLengthCm(), h.getBodyWidthCm(), h.getSizeCategory());
     }
 
     public static StallTypeResponse toStallResponse(StallType s) {

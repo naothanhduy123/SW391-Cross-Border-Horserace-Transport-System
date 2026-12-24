@@ -1,6 +1,7 @@
 package com.example.racetransport.horse.dto;
 
 import com.example.racetransport.horse.entity.HorseSex;
+import com.example.racetransport.horse.entity.HorseSize;
 import com.example.racetransport.horse.entity.HorseStatus;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -31,14 +32,23 @@ public final class HorseDtos {
             @Size(max = 1000) String specialRequirements,
             @Size(max = 1000) String notes,
             @Min(value = 150, message = "Cân nặng từ 150 đến 1200 kg") @Max(value = 1200, message = "Cân nặng từ 150 đến 1200 kg")
-            Integer weightKg) {
+            Integer weightKg,
+            @Min(1) Integer bodyLengthCm,
+            @Min(1) Integer bodyWidthCm,
+            HorseSize sizeCategory) {
 
         /** Giữ tương thích với nơi gọi cũ chưa có cân nặng. */
         public HorseRequest(String registeredName, String breed, LocalDate dateOfBirth, HorseSex sex, String color,
                             Integer heightCm, String microchipNumber, String passportNumber, String passportCountry,
                             String specialRequirements, String notes) {
             this(registeredName, breed, dateOfBirth, sex, color, heightCm, microchipNumber, passportNumber,
-                    passportCountry, specialRequirements, notes, null);
+                    passportCountry, specialRequirements, notes, null, null, null, null);
+        }
+        public HorseRequest(String registeredName, String breed, LocalDate dateOfBirth, HorseSex sex, String color,
+                            Integer heightCm, String microchipNumber, String passportNumber, String passportCountry,
+                            String specialRequirements, String notes, Integer weightKg) {
+            this(registeredName, breed, dateOfBirth, sex, color, heightCm, microchipNumber, passportNumber,
+                    passportCountry, specialRequirements, notes, weightKg, null, null, null);
         }
     }
 
@@ -47,7 +57,7 @@ public final class HorseDtos {
                                 Integer heightCm, String microchipNumber, String passportNumber,
                                 String passportCountry, String specialRequirements, String notes,
                                 HorseStatus status, LocalDateTime createdAt, LocalDateTime updatedAt,
-                                Integer weightKg) { }
+                                Integer weightKg, Integer bodyLengthCm, Integer bodyWidthCm, HorseSize sizeCategory) { }
 
     /** Gợi ý chuồng theo chiều cao/cân nặng: chuồng khuyến nghị + giải thích + cảnh báo. */
     public record StallRecommendationResponse(Long stallTypeId, String code, String name, Integer widthCm,

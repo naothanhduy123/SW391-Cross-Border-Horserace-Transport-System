@@ -291,6 +291,8 @@ public class TripService {
         long horses = requestHorses.countByRequestId(t.getRequest().getId());
         Guard.state(v.getCapacityHorses() >= horses,
                 "Xe chỉ chở được " + v.getCapacityHorses() + " ngựa, yêu cầu có " + horses + " ngựa");
+        VehicleLoadChecks.rejectKnownIncompatibilities(v, requestHorses.findByRequestIdFetch(t.getRequest().getId())
+                .stream().map(rh -> rh.getHorse()).toList());
         Guard.state(!trips.existsVehicleOverlap(v.getId(), t.getId(), t.getPlannedDeparture(), t.getPlannedArrival()),
                 "Phương tiện " + v.getVehicleCode() + " đã được giao cho chuyến khác trùng khung giờ");
         t.setVehicle(v);

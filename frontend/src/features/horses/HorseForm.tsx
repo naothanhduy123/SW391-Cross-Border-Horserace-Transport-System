@@ -19,6 +19,8 @@ export function validateHorse(f: HorsePayload): Record<string, string | undefine
     microchipNumber: !f.microchipNumber.trim() ? 'Vui lòng nhập số microchip' : !MICROCHIP_RE.test(f.microchipNumber.trim()) ? 'Microchip gồm 9–20 ký tự chữ/số' : undefined,
     passportNumber: !f.passportNumber.trim() ? 'Vui lòng nhập số hộ chiếu ngựa' : undefined,
     ...validateBody(f.heightCm, f.weightKg),
+    bodyLengthCm: f.bodyLengthCm != null && f.bodyLengthCm <= 0 ? 'Chiều dài phải lớn hơn 0' : undefined,
+    bodyWidthCm: f.bodyWidthCm != null && f.bodyWidthCm <= 0 ? 'Chiều rộng phải lớn hơn 0' : undefined,
     dateOfBirth: f.dateOfBirth && f.dateOfBirth > isoDatePlus(0) ? 'Ngày sinh không được ở tương lai' : undefined,
   };
 }
@@ -28,7 +30,10 @@ function Form({ initial, id }: { initial: HorsePayload; id?: number }) {
   const { run, busy, fieldErrors } = useAction();
   const [f, setF] = useState<HorsePayload>(initial);
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
-  const set = <K extends keyof HorsePayload>(k: K, v: HorsePayload[K]) => setF((x) => ({ ...x, [k]: v }));
+  const set = <K extends keyof HorsePayload>(k: K, v: HorsePayload[K]) => {
+    setF((x) => ({ ...x, [k]: v }));
+    setErrors((current) => ({ ...current, [k]: undefined }));
+  };
   useEffect(() => setErrors((e) => ({ ...e, ...fieldErrors })), [fieldErrors]);
 
   const submit = async (e: FormEvent) => {
@@ -37,8 +42,10 @@ function Form({ initial, id }: { initial: HorsePayload; id?: number }) {
     setErrors(errs);
     if (hasErrors(errs)) return;
     const payload = { ...f, registeredName: f.registeredName.trim(), microchipNumber: f.microchipNumber.trim(), passportNumber: f.passportNumber.trim() };
-    const h = await run(() => (id ? horseApi.update(id, payload) : horseApi.create(payload)), id ? 'Đã cập nhật hồ sơ ngựa' : 'Đã thêm ngựa');
-    navigate(`/horses/${h.id}`);
+    try {
+      const h = await run(() => (id ? horseApi.update(id, payload) : horseApi.create(payload)), id ? 'Đã cập nhật hồ sơ ngựa' : 'Đã thêm ngựa');
+      navigate(`/horses/${h.id}`);
+    } catch { /* useAction displays the error and preserves the form */ }
   };
 
   return (
@@ -57,8 +64,11 @@ function Form({ initial, id }: { initial: HorsePayload; id?: number }) {
           <TextField label="Ngày sinh" type="date" value={f.dateOfBirth} onChange={(v) => set('dateOfBirth', v || undefined)} error={errors.dateOfBirth} max={isoDatePlus(0)} />
           <SelectField label="Giới tính" value={f.sex} onChange={(v) => set('sex', (v || undefined) as HorseSex | undefined)} placeholder="—" options={enumOptions(HorseSexValues, HorseSexLabels)} />
           <TextField label="Màu lông" value={f.color} onChange={(v) => set('color', v)} />
+          <SelectField label="Phân loại kích thước" value={f.sizeCategory} onChange={(v) => set('sizeCategory', (v || undefined) as HorsePayload['sizeCategory'])} placeholder="Chưa phân loại" options={[{ value: 'SMALL', label: 'Small (Nhỏ)' }, { value: 'MEDIUM', label: 'Medium (Trung bình)' }, { value: 'LARGE', label: 'Large (Lớn)' }, { value: 'EXTRA_LARGE', label: 'Extra Large (Rất lớn)' }]} help="Chọn theo đánh giá của người vận hành" />
           <NumberField label="Chiều cao" suffix="cm" value={f.heightCm} onChange={(v) => set('heightCm', v)} error={errors.heightCm} min={HEIGHT_MIN_CM} max={HEIGHT_MAX_CM} required />
           <NumberField label="Cân nặng" suffix="kg" value={f.weightKg} onChange={(v) => set('weightKg', v)} error={errors.weightKg} min={WEIGHT_MIN_KG} max={WEIGHT_MAX_KG} required help="Dùng để gợi ý kích thước chuồng phù hợp" />
+          <NumberField label="Chiều dài cơ thể" suffix="cm" value={f.bodyLengthCm} onChange={(v) => set('bodyLengthCm', v)} error={errors.bodyLengthCm} min={1} />
+          <NumberField label="Chiều rộng cơ thể" suffix="cm" value={f.bodyWidthCm} onChange={(v) => set('bodyWidthCm', v)} error={errors.bodyWidthCm} min={1} />
         </div>
         <div style={{ marginTop: 16 }}>
           <StallRecommendationBox heightCm={f.heightCm} weightKg={f.weightKg} />
@@ -96,7 +106,7 @@ export function HorseEditPage() {
           <Form
             id={id}
             initial={{
-              registeredName: h.registeredName, breed: h.breed, dateOfBirth: h.dateOfBirth, sex: h.sex, color: h.color, heightCm: h.heightCm, weightKg: h.weightKg,
+              registeredName: h.registeredName, breed: h.breed, dateOfBirth: h.dateOfBirth, sex: h.sex, color: h.color, heightCm: h.heightCm, weightKg: h.weightKg, bodyLengthCm: h.bodyLengthCm, bodyWidthCm: h.bodyWidthCm, sizeCategory: h.sizeCategory,
               microchipNumber: h.microchipNumber, passportNumber: h.passportNumber, passportCountry: h.passportCountry,
               specialRequirements: h.specialRequirements, notes: h.notes,
             }}
