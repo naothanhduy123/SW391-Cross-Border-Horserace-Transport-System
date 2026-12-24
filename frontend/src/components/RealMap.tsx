@@ -88,8 +88,13 @@ export function RealMap({ stops, alternative, currentStopId, doneStopIds = [], v
     located.forEach((s, i) => {
       const incident = incidentStopIds.includes(s.id);
       const cls = incident ? 'is-incident' : i === 0 ? 'is-origin' : i === located.length - 1 ? 'is-dest' : i <= doneUntil ? 'is-done' : 'is-way';
+      const popup = document.createElement('div');
+      const title = document.createElement('b');
+      title.textContent = `${s.stopOrder}. ${s.name}`;
+      popup.append(title, document.createElement('br'), document.createTextNode(StopTypeLabels[s.stopType]));
+      if (s.address) popup.append(document.createElement('br'), document.createTextNode(s.address));
       L.marker(pts[i], { icon: pin(cls, incident ? '!' : String(s.stopOrder)), title: s.name })
-        .bindPopup(`<b>${s.stopOrder}. ${s.name}</b><br/>${StopTypeLabels[s.stopType]}${s.address ? `<br/>${s.address}` : ''}`)
+        .bindPopup(popup)
         .addTo(g);
     });
     const alt = (alternative ?? []).filter(hasLL).map((s) => [s.latitude as number, s.longitude as number] as LL);
