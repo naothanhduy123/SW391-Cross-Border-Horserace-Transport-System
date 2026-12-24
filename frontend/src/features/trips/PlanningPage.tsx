@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { employeeApi, requestApi, routeApi, tripApi, vehicleApi } from '../../api/endpoints';
 import { useAction } from '../../hooks/useAction';
+import { toAppError } from '../../api/client';
 import { useAsync } from '../../hooks/useAsync';
 import { Alert, AsyncView, Badge, Button, Card, Cell, ChoiceCard, DataTable, DescriptionList, EmptyState, PageHeader, RouteMap, SelectField, StatusBadge, TextAreaField, TextField } from '../../components';
 import { refreshCounts } from '../../layouts/AppLayout';
@@ -73,12 +74,16 @@ function PlanForm({ req }: { req: RequestSummary }) {
     };
     setErrors(errs);
     if (Object.values(errs).some(Boolean)) return;
-    const t = await run(() => tripApi.create({
-      requestId: req.id, routeId: routeId as number, plannedDeparture: dep, plannedArrival: arr, vehicleId: vehicleId || null,
-      transportInstructions: instructions || undefined, notes: notes || undefined, staff: chosen,
-    }), 'Đã tạo chuyến. Hệ thống đã kiểm tra trùng lịch và giấy phép.');
-    refreshCounts();
-    navigate(`/trips/${t.id}`);
+    try {
+      const t = await run(() => tripApi.create({
+        requestId: req.id, routeId: routeId as number, plannedDeparture: dep, plannedArrival: arr, vehicleId: vehicleId || null,
+        transportInstructions: instructions || undefined, notes: notes || undefined, staff: chosen,
+      }), 'Đã tạo chuyến. Hệ thống đã kiểm tra trùng lịch và giấy phép.');
+      refreshCounts();
+      navigate(`/trips/${t.id}`);
+    } catch (error) {
+      if (toAppError(error).status === 409) { staff.reload(); vehicles.reload(); }
+    }
   };
 
   return (
